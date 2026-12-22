@@ -16,10 +16,22 @@ import type {
 } from './interfaces/print-ticket-result.interface';
 import { PrintJobsService } from './print-jobs.service';
 
+type PrinterStatus = 'online' | 'offline' | 'unknown';
+type PrinterStatusResult = {
+  agentConnected: boolean;
+  status: PrinterStatus;
+  validForMs: number;
+};
+
+const printerStatusMaxAgeMs = 45_000;
+
 type RegisteredAgent = {
   socketId: string;
   agentId: string;
   printerId: string;
+  supportsThermalEscpos: boolean;
+  supportsThermalPdf: boolean;
+  statusCheck?: Promise<PrinterStatusResult>;
 };
 
 type PrintStartedPayload = {
@@ -64,7 +76,14 @@ export class PrintGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   async handleConnection(client: Socket): Promise<void> {
     const auth = client.handshake.auth as
-      { token?: string; agentId?: string; printerId?: string } | undefined;
+      | {
+          token?: string;
+          agentId?: string;
+          printerId?: string;
+          thermalEscpos?: unknown;
+          thermalPdf?: unknown;
+        }
+      | undefined;
     const expectedToken = this.configService.getOrThrow<string>('PRINT_TOKEN');
     const token = auth?.token?.trim();
     const agentId = auth?.agentId?.trim();
@@ -95,7 +114,13 @@ export class PrintGateway implements OnGatewayConnection, OnGatewayDisconnect {
       this.server.sockets.get(previous.socketId)?.disconnect(true);
     }
 
-    const registration = { socketId: client.id, agentId, printerId };
+    const registration = {
+      socketId: client.id,
+      agentId,
+      printerId,
+      supportsThermalEscpos: auth?.thermalEscpos === true,
+      supportsThermalPdf: auth?.thermalPdf === true,
+    };
     this.agentsByPrinter.set(printerId, registration);
     this.agentsBySocket.set(client.id, registration);
     this.logger.log(
@@ -130,6 +155,64 @@ export class PrintGateway implements OnGatewayConnection, OnGatewayDisconnect {
     return Boolean(this.server.sockets.get(registration.socketId));
   }
 
+  supportsThermalEscpos(printerId: string): boolean {
+    return this.agentsByPrinter.get(printerId)?.supportsThermalEscpos === true;
+  }
+
+  supportsThermalPdf(printerId: string): boolean {
+    return this.agentsByPrinter.get(printerId)?.supportsThermalPdf === true;
+  }
+
+  async getPrinterStatus(printerId: string): Promise<PrinterStatusResult> {
+    const agent = this.agentsByPrinter.get(printerId);
+    const socket = agent && this.server.sockets.get(agent.socketId);
+    if (!agent || !socket)
+      return {
+        agentConnected: false,
+        status: 'unknown',
+        validForMs: printerStatusMaxAgeMs,
+      };
+    if (agent.statusCheck) return agent.statusCheck;
+
+    agent.statusCheck = this.requestWindowsStatus(printerId, socket).finally(
+      () => {
+        agent.statusCheck = undefined;
+      },
+    );
+    return agent.statusCheck;
+  }
+
+  private async requestWindowsStatus(
+    printerId: string,
+    socket: Socket,
+  ): Promise<PrinterStatusResult> {
+    let response: unknown;
+    try {
+      response = await socket
+        .timeout(10_000)
+        .emitWithAck('check_printer_status');
+    } catch {
+      response = undefined;
+    }
+
+    if (!this.isPrinterConnected(printerId))
+      return {
+        agentConnected: false,
+        status: 'unknown',
+        validForMs: printerStatusMaxAgeMs,
+      };
+    const currentAgent =
+      this.agentsByPrinter.get(printerId)?.socketId === socket.id;
+    return {
+      agentConnected: true,
+      status:
+        currentAgent && (response === 'online' || response === 'offline')
+          ? response
+          : 'unknown',
+      validForMs: printerStatusMaxAgeMs,
+    };
+  }
+
   async dispatchToPrinter(
     printerId: string,
     payload: PrintTicketResult,
@@ -141,6 +224,19 @@ export class PrintGateway implements OnGatewayConnection, OnGatewayDisconnect {
     if (!registration || !socket) {
       throw new PrintDispatchException(
         'El agente de impresion no esta conectado.',
+        false,
+      );
+    }
+
+    if (
+      (payload.mimeType === 'application/vnd.escpos' &&
+        !registration.supportsThermalEscpos) ||
+      (payload.printerProfile === 'thermal_escpos' &&
+        payload.mimeType === 'application/pdf' &&
+        !registration.supportsThermalPdf)
+    ) {
+      throw new PrintDispatchException(
+        'El agente conectado no admite el ticket térmico preparado por la API.',
         false,
       );
     }

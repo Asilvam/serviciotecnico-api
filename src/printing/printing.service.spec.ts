@@ -1,3 +1,6 @@
+import { inflateSync } from 'node:zlib';
+import type { PrintTicketResult } from './interfaces/print-ticket-result.interface';
+import { ServiceBusinessService } from '../service-business/service-business.module';
 import { ConfigService } from '@nestjs/config';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { PrintingService } from './printing.service';
@@ -18,6 +21,11 @@ const thermalInput = {
   problemDescription: 'No enciende',
   items: [],
 };
+
+const businessService = {
+  getDetails: () =>
+    Promise.resolve({ name: 'Taller Central', phone: '+56 9 1234 5678' }),
+} as ServiceBusinessService;
 
 describe('PrintingService', () => {
   const queuedJob: PrintJobResult = {
@@ -52,6 +60,7 @@ describe('PrintingService', () => {
       gateway,
       jobs,
       new ConfigService({ DEFAULT_PRINTER_ID: 'reception-80mm' }),
+      businessService,
     );
     const createSpy = jest.spyOn(jobs, 'create');
 
@@ -68,6 +77,8 @@ describe('PrintingService', () => {
     });
     const gateway = {
       isPrinterConnected: jest.fn().mockReturnValue(true),
+      supportsThermalEscpos: jest.fn().mockReturnValue(false),
+      supportsThermalPdf: jest.fn().mockReturnValue(false),
       dispatchToPrinter,
     } as unknown as PrintGateway;
     const jobs = createPrintJobsMock();
@@ -79,6 +90,7 @@ describe('PrintingService', () => {
         DEFAULT_PRINTER_ID: 'reception-80mm',
         PUBLIC_TRACKING_BASE_URL: 'https://st.example.com/',
       }),
+      businessService,
     );
 
     const result = await service.generateAndDispatch(thermalInput);
@@ -95,6 +107,10 @@ describe('PrintingService', () => {
         type: 'service_order_ticket',
         jobId: result.jobId,
         printerProfile: 'thermal_escpos',
+        business: { name: 'Taller Central', phone: '+56 9 1234 5678' },
+        content: expect.stringMatching(
+          /Taller Central[\s\S]*Tel: \+56 9 1234 5678[\s\S]*ORDEN DE SERVICIO/,
+        ) as object,
         tracking: {
           url: 'https://st.example.com/tracking/signed-token',
           status: 'in_progress',
@@ -104,10 +120,92 @@ describe('PrintingService', () => {
     );
   });
 
+  it('sends ready-to-print ESC/POS to a compatible Windows agent', async () => {
+    const dispatchToPrinter = jest
+      .fn<Promise<unknown>, [string, PrintTicketResult]>()
+      .mockResolvedValue({ accepted: true, jobId: queuedJob.jobId });
+    const gateway = {
+      isPrinterConnected: () => true,
+      supportsThermalEscpos: () => true,
+      dispatchToPrinter,
+    } as unknown as PrintGateway;
+    const service = new PrintingService(
+      new ThermalTicketFormatter(),
+      gateway,
+      createPrintJobsMock(),
+      new ConfigService({ PUBLIC_TRACKING_BASE_URL: 'https://st.example.com' }),
+      businessService,
+    );
+
+    await service.generateAndDispatch({
+      ...thermalInput,
+      customerName: 'José Muñoz',
+    });
+
+    const ticket = dispatchToPrinter.mock.calls[0][1];
+    if (ticket.mimeType !== 'application/vnd.escpos') {
+      throw new Error('Expected an ESC/POS ticket');
+    }
+    expect(ticket.jobId).toBe(queuedJob.jobId);
+    expect(ticket).not.toHaveProperty('content');
+    expect(ticket).not.toHaveProperty('summary');
+    expect(ticket.bytes.subarray(0, 2)).toEqual(Buffer.from([0x1b, 0x40]));
+    expect(ticket.bytes.toString('ascii')).toContain('Jose Munoz');
+    expect(ticket.bytes.toString('ascii')).toContain('Tel: +56 9 1234 5678');
+    expect(ticket.bytes.toString('ascii')).toContain(
+      'https://st.example.com/tracking/signed-token',
+    );
+    const qrPrint = Buffer.from([
+      0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30,
+    ]);
+    expect(ticket.bytes.includes(qrPrint)).toBe(true);
+    expect(ticket.bytes.toString('ascii')).toContain(
+      'Estado actual: EN PROCESO\n\n\n',
+    );
+    expect(ticket.bytes.subarray(-4)).toEqual(
+      Buffer.from([0x1d, 0x56, 0x41, 0x00]),
+    );
+  });
+
+  it('sends a prepared 80 mm PDF to a compatible CUPS agent', async () => {
+    const dispatchToPrinter = jest
+      .fn<Promise<unknown>, [string, PrintTicketResult]>()
+      .mockResolvedValue({ accepted: true, jobId: queuedJob.jobId });
+    const gateway = {
+      isPrinterConnected: () => true,
+      supportsThermalEscpos: () => false,
+      supportsThermalPdf: () => true,
+      dispatchToPrinter,
+    } as unknown as PrintGateway;
+    const service = new PrintingService(
+      new ThermalTicketFormatter(),
+      gateway,
+      createPrintJobsMock(),
+      new ConfigService(),
+      businessService,
+    );
+
+    await service.generateAndDispatch(thermalInput);
+
+    const ticket = dispatchToPrinter.mock.calls[0][1];
+    if (
+      ticket.mimeType !== 'application/pdf' ||
+      ticket.printerProfile !== 'thermal_escpos'
+    ) {
+      throw new Error('Expected a prepared thermal PDF');
+    }
+    expect(ticket.pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(ticket.pdf.toString('latin1')).toMatch(/MediaBox \[0 0 226\.77165/);
+    expect(ticket).not.toHaveProperty('content');
+    expect(ticket).not.toHaveProperty('tracking');
+  });
+
   it('reuses an active job instead of dispatching a duplicate ticket', async () => {
     const dispatchToPrinter = jest.fn();
     const gateway = {
       isPrinterConnected: jest.fn().mockReturnValue(true),
+      supportsThermalEscpos: jest.fn().mockReturnValue(false),
+      supportsThermalPdf: jest.fn().mockReturnValue(false),
       dispatchToPrinter,
     } as unknown as PrintGateway;
     const jobs = createPrintJobsMock();
@@ -120,6 +218,7 @@ describe('PrintingService', () => {
       gateway,
       jobs,
       new ConfigService({ DEFAULT_PRINTER_ID: 'reception-80mm' }),
+      businessService,
     );
 
     await expect(service.generateAndDispatch(thermalInput)).resolves.toEqual(
@@ -137,6 +236,8 @@ describe('PrintingService', () => {
   it('marks the job failed when ticket generation throws', async () => {
     const gateway = {
       isPrinterConnected: jest.fn().mockReturnValue(true),
+      supportsThermalEscpos: jest.fn().mockReturnValue(false),
+      supportsThermalPdf: jest.fn().mockReturnValue(false),
       dispatchToPrinter: jest.fn(),
     } as unknown as PrintGateway;
     const jobs = createPrintJobsMock();
@@ -153,6 +254,7 @@ describe('PrintingService', () => {
       gateway,
       jobs,
       new ConfigService({ DEFAULT_PRINTER_ID: 'reception-80mm' }),
+      businessService,
     );
 
     await expect(service.generateAndDispatch(thermalInput)).rejects.toThrow(
@@ -175,6 +277,8 @@ describe('PrintingService', () => {
     };
     const gateway = {
       isPrinterConnected: jest.fn().mockReturnValue(true),
+      supportsThermalEscpos: jest.fn().mockReturnValue(false),
+      supportsThermalPdf: jest.fn().mockReturnValue(false),
       dispatchToPrinter: jest
         .fn()
         .mockRejectedValue(
@@ -188,6 +292,7 @@ describe('PrintingService', () => {
       gateway,
       jobs,
       new ConfigService({ DEFAULT_PRINTER_ID: 'reception-80mm' }),
+      businessService,
     );
 
     await expect(service.generateAndDispatch(thermalInput)).resolves.toEqual(
@@ -201,13 +306,15 @@ describe('PrintingService', () => {
     );
   });
 
-  it('dispatches a structured Letter summary by default for the system printer profile', async () => {
+  it('dispatches a complete Letter PDF without sending structured order data', async () => {
     const dispatchToPrinter = jest.fn().mockResolvedValue({
       accepted: true,
       jobId: 'job-1',
     });
     const gateway = {
       isPrinterConnected: jest.fn().mockReturnValue(true),
+      supportsThermalEscpos: jest.fn().mockReturnValue(false),
+      supportsThermalPdf: jest.fn().mockReturnValue(false),
       dispatchToPrinter,
     } as unknown as PrintGateway;
     const systemJob: PrintJobResult = {
@@ -227,6 +334,7 @@ describe('PrintingService', () => {
         PRINT_PROFILE: 'thermal_escpos',
         PUBLIC_TRACKING_BASE_URL: 'https://st.example.com',
       }),
+      businessService,
     );
 
     const result = await service.generateAndDispatch(
@@ -252,26 +360,46 @@ describe('PrintingService', () => {
         printerProfile: 'system_pdf',
       }),
     );
-    expect(dispatchToPrinter).toHaveBeenCalledWith(
-      'default-printer',
-      expect.objectContaining({
-        printerProfile: 'system_pdf',
-        paperSize: 'LETTER',
-        summary: expect.objectContaining({
-          customerName: 'Cliente Ejemplo',
-          diagnosis: 'Fuente de poder defectuosa',
-          createdAt: '2026-08-02T09:39:43.000Z',
-          estimatedDelivery: '2026-08-15',
-          totalCost: 35000,
-          items: [
-            {
-              productName: 'Fuente de poder',
-              quantity: 1,
-              unitPrice: 15000,
-            },
-          ],
-        }) as object,
-      }),
-    );
+    expect(dispatchToPrinter).toHaveBeenCalledTimes(1);
+    const [printerId, document] = dispatchToPrinter.mock.calls[0] as [
+      string,
+      PrintTicketResult,
+    ];
+    expect(printerId).toBe('default-printer');
+    if (document.printerProfile !== 'system_pdf')
+      throw new Error('Expected a PDF print job');
+    expect(document.paperSize).toBe('LETTER');
+    expect(document.mimeType).toBe('application/pdf');
+    expect(document).not.toHaveProperty('summary');
+    expect(document).not.toHaveProperty('content');
+    expect(document.pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    const pdf = document.pdf.toString('latin1');
+    expect(pdf).toContain('/MediaBox [0 0 612 792]');
+    expect(pdf).toContain('/Subtype /Image');
+    expect(pdf).toContain('https://st.example.com/tracking/signed-token');
+    expect(pdf.trimEnd().endsWith('%%EOF')).toBe(true);
+
+    const lines = Array.from(
+      pdf.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g),
+      ([, stream]) => {
+        let content: string;
+        try {
+          content = inflateSync(Buffer.from(stream, 'latin1')).toString(
+            'latin1',
+          );
+        } catch {
+          return '';
+        }
+        return Array.from(content.matchAll(/\[(.*?)\] TJ/g), ([, tokens]) =>
+          Array.from(tokens.matchAll(/<([a-f0-9]+)>/gi), ([, hex]) =>
+            Buffer.from(hex, 'hex').toString('latin1'),
+          ).join(''),
+        ).join('\n');
+      },
+    ).join('\n');
+    expect(lines).toContain('Taller Central');
+    expect(lines).toContain('Tel: +56 9 1234 5678');
+    expect(lines).toContain('Cliente Ejemplo');
+    expect(lines).toContain('Fuente de poder defectuosa');
   });
 });

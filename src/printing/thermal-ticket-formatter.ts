@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { STATUS_LABELS, PRIORITY_LABELS } from './print-labels';
 
 export interface ThermalTicketInput {
+  business?: { name: string; phone: string };
   orderId: string;
   orderNumber: string;
   trackingToken: string;
@@ -39,14 +40,20 @@ export class ThermalTicketFormatter {
   format(input: ThermalTicketInput): string {
     const lines: string[] = [];
 
-    lines.push(this.center('SERVICIO TECNICO'));
+    const businessName = input.business?.name ?? 'SERVICIO TECNICO';
+    lines.push(...this.wrap(businessName).map((line) => this.center(line)));
+    if (input.business?.phone) {
+      lines.push(this.center(`Tel: ${input.business.phone}`));
+    }
     lines.push(this.center('ORDEN DE SERVICIO'));
     lines.push(this.separator());
     lines.push(`Orden: ${input.orderNumber}`);
     lines.push(`ID: ${input.orderId}`);
     lines.push(`Fecha: ${this.formatDate(input.createdAt)}`);
     lines.push(`Estado: ${STATUS_LABELS[input.status] ?? input.status}`);
-    lines.push(`Prioridad: ${PRIORITY_LABELS[input.priority] ?? input.priority}`);
+    lines.push(
+      `Prioridad: ${PRIORITY_LABELS[input.priority] ?? input.priority}`,
+    );
     lines.push(this.separator());
 
     lines.push('CLIENTE');

@@ -1,3 +1,4 @@
+import { ServiceBusinessService } from '../service-business/service-business.module';
 import {
   Injectable,
   Logger,
@@ -10,6 +11,13 @@ import type {
   PrintTicketResult,
   SystemPaperSize,
 } from './interfaces/print-ticket-result.interface';
+import {
+  MAX_SYSTEM_PDF_BYTES,
+  MAX_THERMAL_ESCPOS_BYTES,
+} from './interfaces/print-ticket-result.interface';
+import { generateThermalEscpos } from './thermal-escpos-renderer';
+import { generateThermalPdf } from './thermal-pdf-renderer';
+import { generateSystemPdf } from './system-pdf-renderer';
 import { ThermalTicketFormatter } from './thermal-ticket-formatter';
 import type { ThermalTicketInput } from './thermal-ticket-formatter';
 import { PrintDispatchException, PrintGateway } from './print.gateway';
@@ -46,6 +54,7 @@ export class PrintingService {
     private readonly printGateway: PrintGateway,
     private readonly printJobsService: PrintJobsService,
     private readonly configService: ConfigService,
+    private readonly businessService: ServiceBusinessService,
   ) {}
 
   async generateAndDispatch(
@@ -89,8 +98,12 @@ export class PrintingService {
     });
     let ticket: PrintTicketResult;
     try {
-      ticket = this.generateTicket(
-        payload,
+      const business = await this.businessService.getDetails();
+      ticket = await this.generateTicket(
+        {
+          ...payload,
+          business: { ...business, name: business.name.replace(/\n/g, ' ') },
+        },
         job.jobId,
         printerId,
         printerProfile,
@@ -143,65 +156,121 @@ export class PrintingService {
     return this.printJobsService.toDispatchResult(job);
   }
 
-  private generateTicket(
+  private async generateTicket(
     payload: ThermalTicketInput,
     jobId: string,
     printerId: string,
     printerProfile: PrinterProfile,
-  ): PrintTicketResult {
-    const content = this.thermalTicketFormatter.format(payload);
+  ): Promise<PrintTicketResult> {
     const trackingBaseUrl = this.configService
       .get<string>('PUBLIC_TRACKING_BASE_URL', 'http://localhost:5173')
       .replace(/\/+$/, '');
 
-    const configuredPaperSize = this.configService.get<string>(
-      'SYSTEM_PAPER_SIZE',
-      'LETTER',
-    );
-    const paperSize: SystemPaperSize =
-      configuredPaperSize.toUpperCase() === 'LETTER' ? 'LETTER' : 'A4';
     const statusLabelEs = STATUS_LABELS[payload.status] ?? payload.status;
-
-    return {
-      type: 'service_order_ticket',
+    const tracking = {
+      url: `${trackingBaseUrl}/tracking/${payload.trackingToken}`,
+      status: payload.status,
+      statusLabelEs,
+    };
+    const job = {
+      type: 'service_order_ticket' as const,
       jobId,
       printerId,
-      printerProfile,
-      ...(printerProfile === 'system_pdf' ? { paperSize } : {}),
       orderId: payload.orderId,
       orderNumber: payload.orderNumber,
+      generatedAt: new Date().toISOString(),
+    };
+    const summary = {
+      createdAt: toIsoInstant(payload.createdAt),
+      status: payload.status,
+      statusLabelEs,
+      priority: payload.priority,
+      priorityLabelEs: PRIORITY_LABELS[payload.priority] ?? payload.priority,
+      customerName: payload.customerName,
+      technicianName: payload.technicianName,
+      deviceType: payload.deviceType,
+      deviceBrand: payload.deviceBrand,
+      deviceModel: payload.deviceModel,
+      serialNumber: payload.serialNumber,
+      problemDescription: payload.problemDescription,
+      diagnosis: payload.diagnosis,
+      workDone: payload.workDone,
+      laborCost: payload.laborCost ?? 0,
+      partsCost: payload.partsCost ?? 0,
+      totalCost: payload.totalCost ?? 0,
+      estimatedDelivery: toCalendarDate(payload.estimatedDelivery),
+      deliveredAt: toIsoInstant(payload.deliveredAt),
+      items: payload.items.map((item) => ({ ...item })),
+    };
+
+    if (printerProfile === 'system_pdf') {
+      const configuredPaperSize = this.configService.get<string>(
+        'SYSTEM_PAPER_SIZE',
+        'LETTER',
+      );
+      const paperSize: SystemPaperSize =
+        configuredPaperSize.toUpperCase() === 'LETTER' ? 'LETTER' : 'A4';
+      const pdf = await generateSystemPdf({
+        ...job,
+        paperSize,
+        business: payload.business,
+        summary,
+        trackingUrl: tracking.url,
+      });
+      if (pdf.length > MAX_SYSTEM_PDF_BYTES) {
+        throw new Error(
+          'El PDF de la orden supera el tamaño permitido para impresión.',
+        );
+      }
+      return {
+        ...job,
+        printerProfile,
+        paperSize,
+        mimeType: 'application/pdf',
+        pdf,
+      };
+    }
+
+    const content = this.thermalTicketFormatter.format(payload);
+    if (this.printGateway.supportsThermalEscpos(printerId)) {
+      const bytes = generateThermalEscpos(content, tracking);
+      if (bytes.length > MAX_THERMAL_ESCPOS_BYTES) {
+        throw new Error(
+          'El ticket térmico supera el tamaño permitido para impresión.',
+        );
+      }
+      return {
+        ...job,
+        printerProfile,
+        mimeType: 'application/vnd.escpos',
+        bytes,
+      };
+    }
+
+    if (this.printGateway.supportsThermalPdf(printerId)) {
+      const pdf = await generateThermalPdf(
+        payload.orderNumber,
+        content,
+        tracking,
+      );
+      if (pdf.length > MAX_SYSTEM_PDF_BYTES) {
+        throw new Error(
+          'El PDF del ticket térmico supera el tamaño permitido para impresión.',
+        );
+      }
+      return { ...job, printerProfile, mimeType: 'application/pdf', pdf };
+    }
+
+    return {
+      ...job,
+      printerProfile,
       mimeType: 'text/plain',
+      business: payload.business,
       content,
       width: this.thermalTicketFormatter.getWidth(),
       paperWidthMm: this.thermalTicketFormatter.getPaperWidthMm(),
-      generatedAt: new Date().toISOString(),
-      tracking: {
-        url: `${trackingBaseUrl}/tracking/${payload.trackingToken}`,
-        status: payload.status,
-        statusLabelEs,
-      },
-      summary: {
-        createdAt: toIsoInstant(payload.createdAt),
-        status: payload.status,
-        statusLabelEs,
-        priority: payload.priority,
-        priorityLabelEs: PRIORITY_LABELS[payload.priority] ?? payload.priority,
-        customerName: payload.customerName,
-        technicianName: payload.technicianName,
-        deviceType: payload.deviceType,
-        deviceBrand: payload.deviceBrand,
-        deviceModel: payload.deviceModel,
-        serialNumber: payload.serialNumber,
-        problemDescription: payload.problemDescription,
-        diagnosis: payload.diagnosis,
-        workDone: payload.workDone,
-        laborCost: payload.laborCost ?? 0,
-        partsCost: payload.partsCost ?? 0,
-        totalCost: payload.totalCost ?? 0,
-        estimatedDelivery: toCalendarDate(payload.estimatedDelivery),
-        deliveredAt: toIsoInstant(payload.deliveredAt),
-        items: payload.items.map((item) => ({ ...item })),
-      },
+      tracking,
+      summary,
     };
   }
 }

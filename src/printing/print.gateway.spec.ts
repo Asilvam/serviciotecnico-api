@@ -8,6 +8,7 @@ function createSocket(
   id: string,
   printerId: string,
   token = 'secure-print-token',
+  thermalEscpos = false,
 ) {
   const emit = jest.fn(
     (
@@ -30,12 +31,13 @@ function createSocket(
         token,
         agentId: `agent-${id}`,
         printerId,
+        thermalEscpos,
       },
     },
     timeout,
     disconnect,
   } as unknown as Socket;
-  return { socket, emit, disconnect };
+  return { socket, emit, disconnect, timeout };
 }
 
 const ticket: PrintTicketResult = {
@@ -108,6 +110,52 @@ describe('PrintGateway', () => {
     expect(workshop.emit).not.toHaveBeenCalled();
   });
 
+  it('dispatches thermal bytes only to agents that support ESC/POS payloads', async () => {
+    const { gateway, sockets } = createGateway();
+    const printerId = ticket.printerId;
+    const legacy = createSocket('legacy', printerId);
+    const updated = createSocket(
+      'updated',
+      printerId,
+      'secure-print-token',
+      true,
+    );
+    sockets.set(legacy.socket.id, legacy.socket);
+    sockets.set(updated.socket.id, updated.socket);
+    const escposTicket = {
+      type: ticket.type,
+      jobId: ticket.jobId,
+      printerId,
+      orderId: ticket.orderId,
+      orderNumber: ticket.orderNumber,
+      generatedAt: ticket.generatedAt,
+      printerProfile: 'thermal_escpos',
+      mimeType: 'application/vnd.escpos',
+      bytes: Buffer.from([0x1b, 0x40]),
+    } satisfies PrintTicketResult;
+
+    await gateway.handleConnection(legacy.socket);
+    expect(gateway.supportsThermalEscpos(printerId)).toBe(false);
+    await expect(
+      gateway.dispatchToPrinter(printerId, escposTicket),
+    ).rejects.toThrow('no admite el ticket térmico');
+    expect(legacy.emit).not.toHaveBeenCalled();
+
+    await gateway.handleConnection(updated.socket);
+    expect(gateway.supportsThermalEscpos(printerId)).toBe(true);
+    await expect(
+      gateway.dispatchToPrinter(printerId, escposTicket),
+    ).resolves.toEqual({
+      accepted: true,
+      jobId: ticket.jobId,
+    });
+    expect(updated.emit).toHaveBeenCalledWith(
+      'print_ticket',
+      escposTicket,
+      expect.any(Function),
+    );
+  });
+
   it('replaces the previous agent for the same printer', async () => {
     const { gateway, sockets } = createGateway();
     const previous = createSocket('socket-1', 'reception-80mm');
@@ -120,6 +168,80 @@ describe('PrintGateway', () => {
 
     expect(previous.disconnect).toHaveBeenCalledWith(true);
     expect(gateway.isPrinterConnected('reception-80mm')).toBe(true);
+  });
+
+  it('asks the active agent for a fresh status on every separate read', async () => {
+    const { gateway, sockets } = createGateway();
+    const printerId = 'reception-80mm';
+    const agent = createSocket('socket-1', printerId);
+    const emitWithAck = jest
+      .fn()
+      .mockResolvedValueOnce('online')
+      .mockResolvedValueOnce('offline')
+      .mockRejectedValueOnce(new Error('Timeout'));
+    agent.timeout.mockReturnValue({ emitWithAck });
+
+    await expect(gateway.getPrinterStatus(printerId)).resolves.toEqual({
+      agentConnected: false,
+      status: 'unknown',
+      validForMs: 45_000,
+    });
+    sockets.set(agent.socket.id, agent.socket);
+    await gateway.handleConnection(agent.socket);
+
+    await expect(gateway.getPrinterStatus(printerId)).resolves.toEqual({
+      agentConnected: true,
+      status: 'online',
+      validForMs: 45_000,
+    });
+    await expect(gateway.getPrinterStatus(printerId)).resolves.toEqual({
+      agentConnected: true,
+      status: 'offline',
+      validForMs: 45_000,
+    });
+    await expect(gateway.getPrinterStatus(printerId)).resolves.toEqual({
+      agentConnected: true,
+      status: 'unknown',
+      validForMs: 45_000,
+    });
+    expect(emitWithAck).toHaveBeenCalledTimes(3);
+    expect(emitWithAck).toHaveBeenCalledWith('check_printer_status');
+  });
+
+  it('discards a positive status response received after the agent was replaced', async () => {
+    const { gateway, sockets } = createGateway();
+    const printerId = 'reception-80mm';
+    const previousAgent = createSocket('socket-1', printerId);
+    const previous = previousAgent.socket;
+    const current = createSocket('socket-2', printerId).socket;
+    let reply: ((status: string) => void) | undefined;
+    const emitWithAck = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          reply = resolve;
+        }),
+    );
+    previousAgent.timeout.mockReturnValue({ emitWithAck });
+    sockets.set(previous.id, previous);
+    sockets.set(current.id, current);
+    await gateway.handleConnection(previous);
+
+    const result = gateway.getPrinterStatus(printerId);
+    const concurrentResult = gateway.getPrinterStatus(printerId);
+    await gateway.handleConnection(current);
+    reply?.('online');
+
+    await expect(result).resolves.toEqual({
+      agentConnected: true,
+      status: 'unknown',
+      validForMs: 45_000,
+    });
+    await expect(concurrentResult).resolves.toEqual({
+      agentConnected: true,
+      status: 'unknown',
+      validForMs: 45_000,
+    });
+    expect(emitWithAck).toHaveBeenCalledTimes(1);
   });
 
   it('rejects agents with an invalid token', async () => {
