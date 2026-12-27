@@ -23,6 +23,7 @@ export interface ThermalTicketInput {
   laborCost?: number;
   partsCost?: number;
   totalCost?: number;
+  finalServiceAmount?: number | null;
   estimatedDelivery?: Date | string;
   deliveredAt?: Date | string;
   items: Array<{
@@ -104,7 +105,14 @@ export class ThermalTicketFormatter {
       this.row('Mano de obra', `$${this.currency(input.laborCost ?? 0)}`),
     );
     lines.push(this.row('Items', `$${this.currency(input.partsCost ?? 0)}`));
-    lines.push(this.row('TOTAL', `$${this.currency(input.totalCost ?? 0)}`));
+    lines.push(this.row('Subtotal', `$${this.currency(input.totalCost ?? 0)}`));
+    const amount = input.finalServiceAmount;
+    lines.push(
+      this.row(
+        'VALOR FINAL',
+        amount == null ? 'Sin definir' : `$${this.currency(amount)}`,
+      ),
+    );
 
     if (input.estimatedDelivery) {
       lines.push(

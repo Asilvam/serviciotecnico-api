@@ -347,6 +347,7 @@ describe('PrintingService', () => {
         laborCost: 20000,
         partsCost: 15000,
         totalCost: 35000,
+        finalServiceAmount: 40000,
         items: [
           { productName: 'Fuente de poder', quantity: 1, unitPrice: 15000 },
         ],
@@ -397,9 +398,29 @@ describe('PrintingService', () => {
         ).join('\n');
       },
     ).join('\n');
+    expect(lines).toContain('Valor final del servicio');
+    expect(lines).toContain('40.000');
     expect(lines).toContain('Taller Central');
     expect(lines).toContain('Tel: +56 9 1234 5678');
     expect(lines).toContain('Cliente Ejemplo');
     expect(lines).toContain('Fuente de poder defectuosa');
   });
 });
+
+it.each([
+  [undefined, 'Sin definir'],
+  [0, '$0'],
+  [40000, '$40000'],
+] as const)(
+  'prints the agreed thermal amount %p',
+  (finalServiceAmount, expected) => {
+    const text = new ThermalTicketFormatter().format({
+      ...thermalInput,
+      totalCost: 45000,
+      finalServiceAmount,
+    });
+    expect(
+      text.split('\n').find((line) => line.includes('VALOR FINAL')),
+    ).toContain(expected);
+  },
+);

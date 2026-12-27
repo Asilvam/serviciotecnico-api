@@ -983,6 +983,7 @@ export class ServiceOrdersService {
       laborCost: order.laborCost,
       partsCost: order.partsCost,
       totalCost: order.totalCost,
+      finalServiceAmount: order.finalServiceAmount,
       estimatedDelivery: order.estimatedDelivery,
       deliveredAt: order.deliveredAt,
       items: (order.items || []).map((item) => ({

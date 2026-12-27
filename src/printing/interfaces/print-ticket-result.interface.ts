@@ -35,6 +35,7 @@ export interface PrintDocumentSummary {
   laborCost: number;
   partsCost: number;
   totalCost: number;
+  finalServiceAmount?: number | null;
   estimatedDelivery?: string;
   deliveredAt?: string;
   items: Array<{

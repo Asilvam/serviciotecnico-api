@@ -198,6 +198,7 @@ export class PrintingService {
       laborCost: payload.laborCost ?? 0,
       partsCost: payload.partsCost ?? 0,
       totalCost: payload.totalCost ?? 0,
+      finalServiceAmount: payload.finalServiceAmount,
       estimatedDelivery: toCalendarDate(payload.estimatedDelivery),
       deliveredAt: toIsoInstant(payload.deliveredAt),
       items: payload.items.map((item) => ({ ...item })),

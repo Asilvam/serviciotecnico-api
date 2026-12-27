@@ -150,12 +150,23 @@ function addSummary(
 
   addSectionTitle(document, 'Totales');
   addLabelValue(document, 'Mano de obra', money.format(summary.laborCost));
-  addLabelValue(document, 'Repuestos', money.format(summary.partsCost));
+  addLabelValue(
+    document,
+    'Repuestos y servicios',
+    money.format(summary.partsCost),
+  );
+  addLabelValue(
+    document,
+    'Subtotal calculado',
+    money.format(summary.totalCost),
+  );
   document
     .font('Helvetica-Bold')
     .fontSize(12)
     .fillColor('#0f172a')
-    .text(`TOTAL: ${money.format(summary.totalCost)}`);
+    .text(
+      `Valor final del servicio: ${summary.finalServiceAmount == null ? 'Sin definir' : money.format(summary.finalServiceAmount)}`,
+    );
 }
 
 export async function generateSystemPdf(
