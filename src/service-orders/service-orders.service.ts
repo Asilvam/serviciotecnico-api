@@ -54,6 +54,8 @@ export type ServiceOrderView = ServiceOrder & {
   technicianName?: string;
 };
 
+const MAX_ORDER_ITEM_QUANTITY = 999;
+
 type OrderListFacet = {
   items: ServiceOrderView[];
   counts: { _id: ServiceOrderStatus; count: number }[];
@@ -282,12 +284,28 @@ export class ServiceOrdersService {
     requestedItems: ServiceOrderItemDto[],
   ): Promise<InventoryPlan> {
     this.ensureUniqueItems(requestedItems);
+    const historicalPrices = new Map(
+      (currentItems ?? []).map((item) => [item.productId, item.unitPrice]),
+    );
     const currentQuantities = new Map(
       (currentItems ?? []).map((item) => [item.productId, item.quantity || 1]),
     );
     const requestedQuantities = new Map(
-      requestedItems.map((item) => [item.productId, item.quantity || 1]),
+      requestedItems.map((item) => [item.productId, item.quantity ?? 1]),
     );
+    for (const [productId, quantity] of requestedQuantities) {
+      const isUnchanged = quantity === currentQuantities.get(productId);
+      if (
+        !isUnchanged &&
+        (!Number.isInteger(quantity) ||
+          quantity < 1 ||
+          quantity > MAX_ORDER_ITEM_QUANTITY)
+      ) {
+        throw new BadRequestException(
+          `La cantidad debe ser un entero entre 1 y ${MAX_ORDER_ITEM_QUANTITY}.`,
+        );
+      }
+    }
     const productIds = new Set([
       ...currentQuantities.keys(),
       ...requestedQuantities.keys(),
@@ -342,7 +360,7 @@ export class ServiceOrdersService {
         return {
           productId: item.productId,
           productName: product.name,
-          unitPrice: product.price,
+          unitPrice: historicalPrices.get(item.productId) ?? product.price,
           quantity: item.quantity || 1,
         };
       }),
@@ -879,6 +897,7 @@ export class ServiceOrdersService {
         laborCost: order.laborCost,
         partsCost: order.partsCost,
         totalCost: order.totalCost,
+        finalServiceAmount: order.finalServiceAmount,
         items: order.items ?? [],
         estimatedDelivery: order.estimatedDelivery,
         deliveredAt: order.deliveredAt,

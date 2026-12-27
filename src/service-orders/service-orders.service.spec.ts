@@ -1,3 +1,4 @@
+import { validateSync } from 'class-validator';
 import { plainToInstance } from 'class-transformer';
 import { UpdateServiceOrderDto } from './dto/update-service-order.dto';
 import { DeviceCatalogService } from '../device-catalog/device-catalog.service';
@@ -242,6 +243,34 @@ describe('ServiceOrdersService', () => {
         expect.objectContaining({ stock: 8 }),
       );
     });
+
+    it.each([0, 1.5, 1000])(
+      'should reject new quantities outside the integer range: %s',
+      async (quantity) => {
+        await expect(
+          service.create(
+            {
+              customerId: '67d0f4a5f99f719467f91a02',
+              deviceType: 'Laptop',
+              deviceBrand: 'HP',
+              problemDescription: 'No enciende',
+              items: [
+                {
+                  productId: '67d0f4a5f99f719467f91a04',
+                  productName: 'Pantalla',
+                  unitPrice: 25000,
+                  quantity,
+                },
+              ],
+            },
+            adminActor,
+          ),
+        ).rejects.toThrow('La cantidad debe ser un entero entre 1 y 999.');
+
+        expect(mockProductRepository.save).not.toHaveBeenCalled();
+        expect(mockOrderRepository.save).not.toHaveBeenCalled();
+      },
+    );
 
     it('should add services without changing stock', async () => {
       mockOrderRepository.create.mockReturnValue({ ...mockOrder });
@@ -547,6 +576,71 @@ describe('ServiceOrdersService', () => {
   });
 
   describe('update permissions', () => {
+    it.each([-1, 1.2, '10', Number.MAX_SAFE_INTEGER + 1])(
+      'rejects invalid final amount %p',
+      (finalServiceAmount) => {
+        const dto = plainToInstance(UpdateServiceOrderDto, {
+          finalServiceAmount,
+        });
+        expect(
+          validateSync(dto).some(
+            (error) => error.property === 'finalServiceAmount',
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it('keeps the agreement independent and distinguishes free from unset', async () => {
+      const order = { ...mockOrder, items: [], partsCost: 0, laborCost: 0 };
+      mockOrderRepository.findOne.mockResolvedValue(order);
+      mockOrderRepository.save.mockImplementation((value) =>
+        Promise.resolve(value),
+      );
+      for (const finalServiceAmount of [40000, 0, null]) {
+        const result = await service.update(
+          '67d0f4a5f99f719467f91a07',
+          { finalServiceAmount },
+          adminActor,
+        );
+        expect(result.finalServiceAmount).toBe(finalServiceAmount);
+      }
+      await expect(
+        service.update(
+          '67d0f4a5f99f719467f91a07',
+          { finalServiceAmount: 1 },
+          receptionistActor,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('should let edits retain an unchanged historical item quantity', async () => {
+      const item = {
+        productId: '67d0f4a5f99f719467f91a04',
+        productName: 'Pantalla LCD',
+        unitPrice: 10000,
+        quantity: 1000,
+      };
+      mockOrderRepository.findOne.mockResolvedValue({
+        ...mockOrder,
+        items: [item],
+        finalServiceAmount: 40000,
+      });
+      mockOrderRepository.save.mockImplementation((value) =>
+        Promise.resolve(value),
+      );
+
+      const result = await service.update(
+        '67d0f4a5f99f719467f91a07',
+        { items: [item] },
+        adminActor,
+      );
+
+      expect(result.finalServiceAmount).toBe(40000);
+      expect(result.items?.[0].unitPrice).toBe(10000);
+      expect(result.items?.[0].quantity).toBe(1000);
+      expect(mockProductRepository.save).not.toHaveBeenCalled();
+    });
+
     it('preserves omitted fields from transformed partial update DTOs', async () => {
       const order = { ...mockOrder, deviceType: 'CELULAR', deviceBrand: 'VIVO' };
       mockOrderRepository.findOne.mockResolvedValue(order);

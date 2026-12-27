@@ -101,6 +101,9 @@ export class ServiceOrder {
   @Column({ default: 0 })
   totalCost: number = 0;
 
+  @Column({ nullable: true, type: 'int' })
+  finalServiceAmount?: number | null;
+
   @Column()
   items: ServiceOrderItem[];
 

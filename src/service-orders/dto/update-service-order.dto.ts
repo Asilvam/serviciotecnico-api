@@ -3,6 +3,9 @@ import {
   IsOptional,
   IsEnum,
   IsNumber,
+  IsInt,
+  Min,
+  Max,
   IsDateString,
   IsMongoId,
   IsArray,
@@ -17,6 +20,18 @@ import {
 import { ServiceOrderItemDto } from './create-service-order.dto';
 
 export class UpdateServiceOrderDto {
+  @ApiPropertyOptional({
+    type: Number,
+    example: 40000,
+    nullable: true,
+    minimum: 0,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(Number.MAX_SAFE_INTEGER)
+  finalServiceAmount?: number | null;
+
   @ApiPropertyOptional({ example: '67d0f4a5f99f719467f91a22' })
   @IsOptional()
   @IsMongoId()
