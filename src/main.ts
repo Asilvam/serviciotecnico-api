@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
+import { applyApiPrefix } from './config/api-prefix';
 import { AppModule } from './app.module';
 
 function buildCorsOrigins(configService: ConfigService): string[] {
@@ -15,6 +16,10 @@ function buildCorsOrigins(configService: ConfigService): string[] {
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const configService = app.get(ConfigService);
+
+  const prefix = configService.get<string>('API_PREFIX');
+
+  applyApiPrefix(app, prefix);
 
   app.useGlobalPipes(
     new ValidationPipe({
@@ -50,6 +55,7 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
 
   SwaggerModule.setup(swaggerPath, app, document, {
+    useGlobalPrefix: Boolean(prefix),
     swaggerOptions: {
       persistAuthorization: true,
       tagsSorter: 'alpha',

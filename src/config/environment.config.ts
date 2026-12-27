@@ -132,6 +132,10 @@ export function validateEnvironment(input: Environment): Environment {
   return {
     ...environment,
     NODE_ENV: nodeEnvironment,
+    API_PREFIX: optionalString(environment, 'API_PREFIX')?.replace(
+      /^\/+|\/+$/g,
+      '',
+    ),
     PORT: integerValue(environment, 'PORT', 3500, 1, 65535),
     CORS_ORIGINS: corsOrigins(environment),
     JWT_SECRET: jwtSecret,

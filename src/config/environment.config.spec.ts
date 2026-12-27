@@ -22,6 +22,19 @@ describe('validateEnvironment', () => {
     );
   });
 
+  it.each([
+    [undefined, undefined],
+    [' /api-st-v2/ ', 'api-st-v2'],
+    ['/', ''],
+  ])('normalizes optional API_PREFIX %p', (prefix, expected) => {
+    const result = validateEnvironment({
+      JWT_SECRET: 'jwt-secret-for-tests',
+      PRINT_TOKEN: 'print-secret-for-tests',
+      API_PREFIX: prefix,
+    });
+    expect(result.API_PREFIX).toBe(expected);
+  });
+
   it('rejects unsupported printer profiles', () => {
     expect(() =>
       validateEnvironment({
