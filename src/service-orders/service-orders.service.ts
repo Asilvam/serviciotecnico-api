@@ -12,7 +12,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MongoRepository, Repository } from 'typeorm';
 import {
   ServiceOrder,
   ServiceOrderItem,
@@ -33,6 +33,16 @@ import { Product, ProductType } from '../products/product.entity';
 import { UserRole } from '../auth/user.entity';
 import { createTrackingToken, readTrackingToken } from './tracking-token.util';
 import { ConfigService } from '@nestjs/config';
+import {
+  ListServiceOrdersDto,
+  PageServiceOrdersDto,
+} from './dto/list-service-orders.dto';
+import {
+  ORDER_PAGE_SIZE,
+  publicStatusLabels,
+  serviceOrderListPipeline,
+  serviceOrderScope,
+} from './service-order-list';
 
 type InventoryPlan = {
   items: ServiceOrderItem[];
@@ -44,13 +54,10 @@ export type ServiceOrderView = ServiceOrder & {
   technicianName?: string;
 };
 
-const PUBLIC_STATUS_LABELS: Record<ServiceOrderStatus, string> = {
-  [ServiceOrderStatus.PENDING]: 'Pendiente',
-  [ServiceOrderStatus.IN_PROGRESS]: 'En proceso',
-  [ServiceOrderStatus.WAITING_PARTS]: 'En espera de repuestos',
-  [ServiceOrderStatus.COMPLETED]: 'Completada',
-  [ServiceOrderStatus.DELIVERED]: 'Entregada',
-  [ServiceOrderStatus.CANCELLED]: 'Cancelada',
+type OrderListFacet = {
+  items: ServiceOrderView[];
+  counts: { _id: ServiceOrderStatus; count: number }[];
+  months?: { _id: string }[];
 };
 
 @Injectable()
@@ -59,7 +66,7 @@ export class ServiceOrdersService {
 
   constructor(
     @InjectRepository(ServiceOrder)
-    private serviceOrderRepository: Repository<ServiceOrder>,
+    private serviceOrderRepository: MongoRepository<ServiceOrder>,
     @InjectRepository(Customer)
     private customerRepository: Repository<Customer>,
     @InjectRepository(Technician)
@@ -578,6 +585,69 @@ export class ServiceOrdersService {
     return Promise.all(orders.map((order) => this.attachDisplayNames(order)));
   }
 
+  private getListScope(filters: ListServiceOrdersDto, actor?: AuditActor) {
+    const role = this.getActorRole(actor);
+    const technicianId =
+      role === UserRole.TECHNICIAN ? actor?.technicianId : undefined;
+    if (role === UserRole.TECHNICIAN && !technicianId) {
+      throw new ForbiddenException(
+        'El usuario tecnico no esta vinculado a un perfil tecnico.',
+      );
+    }
+
+    const now = new Date();
+    if (
+      filters.view === 'history' &&
+      filters.month &&
+      filters.month >= todayInChile(now).slice(0, 7)
+    ) {
+      throw new BadRequestException('Selecciona un mes anterior al actual.');
+    }
+    return serviceOrderScope(filters.view, now, technicianId);
+  }
+
+  async listPage(filters: PageServiceOrdersDto, actor?: AuditActor) {
+    const [result] = await this.serviceOrderRepository
+      .aggregate<OrderListFacet>(
+        serviceOrderListPipeline(
+          filters,
+          this.getListScope(filters, actor),
+          filters.page,
+        ),
+        { allowDiskUse: true },
+      )
+      .toArray();
+
+    const counts: Partial<Record<ServiceOrderStatus, number>> = {};
+    for (const { _id, count } of result?.counts ?? []) {
+      counts[_id] = count;
+    }
+    const all = (result?.counts ?? []).reduce(
+      (sum, entry) => sum + entry.count,
+      0,
+    );
+    const total = filters.status ? (counts[filters.status] ?? 0) : all;
+
+    return {
+      items: result?.items ?? [],
+      page: filters.page,
+      pageSize: ORDER_PAGE_SIZE,
+      total,
+      counts,
+      all,
+      months: result?.months?.map((month) => month._id) ?? [],
+    };
+  }
+
+  listForExport(filters: ListServiceOrdersDto, actor?: AuditActor) {
+    return this.serviceOrderRepository
+      .aggregate<ServiceOrderView>(
+        serviceOrderListPipeline(filters, this.getListScope(filters, actor)),
+        { allowDiskUse: true },
+      )
+      .toArray();
+  }
+
   async findOne(id: string): Promise<ServiceOrder> {
     const objectId = toObjectId(id);
     if (!objectId) {
@@ -932,7 +1002,7 @@ export class ServiceOrdersService {
         model: order.deviceModel || undefined,
       },
       status: order.status,
-      statusLabelEs: PUBLIC_STATUS_LABELS[order.status],
+      statusLabelEs: publicStatusLabels[order.status],
       estimatedDelivery: order.estimatedDelivery,
       updatedAt: order.updatedAt,
       ...(trackingExpiresAt ? { trackingExpiresAt } : {}),

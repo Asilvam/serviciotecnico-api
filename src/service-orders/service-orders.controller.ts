@@ -36,6 +36,10 @@ import type { AuditActor } from '../audit/interfaces/audit-actor.interface';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { UserRole } from '../auth/user.entity';
+import {
+  ListServiceOrdersDto,
+  PageServiceOrdersDto,
+} from './dto/list-service-orders.dto';
 
 @ApiTags('service-orders')
 @ApiBearerAuth()
@@ -114,6 +118,25 @@ export class ServiceOrdersController {
       this.getAuditActor(req),
       status,
       customerId,
+    );
+  }
+
+  @Get('list')
+  @ApiOperation({
+    summary: 'List service orders for work or history, 25 per page',
+  })
+  listPage(@Query() filters: PageServiceOrdersDto, @Req() req: Request) {
+    return this.serviceOrdersService.listPage(filters, this.getAuditActor(req));
+  }
+
+  @Get('export')
+  @ApiOperation({
+    summary: 'List all matching service orders for Excel export',
+  })
+  listForExport(@Query() filters: ListServiceOrdersDto, @Req() req: Request) {
+    return this.serviceOrdersService.listForExport(
+      filters,
+      this.getAuditActor(req),
     );
   }
 

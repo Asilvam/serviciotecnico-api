@@ -1,12 +1,14 @@
 import { BadRequestException } from '@nestjs/common';
 
+const chileDateFormatter = new Intl.DateTimeFormat('en', {
+  timeZone: 'America/Santiago',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 export function todayInChile(now = new Date()): string {
-  const parts = new Intl.DateTimeFormat('en', {
-    timeZone: 'America/Santiago',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
+  const parts = chileDateFormatter.formatToParts(now);
   const part = (type: string) =>
     parts.find((value) => value.type === type)?.value ?? '';
   return `${part('year')}-${part('month')}-${part('day')}`;
