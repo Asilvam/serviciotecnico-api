@@ -235,9 +235,9 @@ export class PrintingService {
       };
     }
 
-    const content = this.thermalTicketFormatter.format(payload);
+    const lines = this.thermalTicketFormatter.format(payload);
     if (this.printGateway.supportsThermalEscpos(printerId)) {
-      const bytes = generateThermalEscpos(content, tracking);
+      const bytes = generateThermalEscpos(lines);
       if (bytes.length > MAX_THERMAL_ESCPOS_BYTES) {
         throw new Error(
           'El ticket térmico supera el tamaño permitido para impresión.',
@@ -252,11 +252,7 @@ export class PrintingService {
     }
 
     if (this.printGateway.supportsThermalPdf(printerId)) {
-      const pdf = await generateThermalPdf(
-        payload.orderNumber,
-        content,
-        tracking,
-      );
+      const pdf = await generateThermalPdf(payload.orderNumber, lines);
       if (pdf.length > MAX_SYSTEM_PDF_BYTES) {
         throw new Error(
           'El PDF del ticket térmico supera el tamaño permitido para impresión.',
@@ -270,7 +266,20 @@ export class PrintingService {
       printerProfile,
       mimeType: 'text/plain',
       business: payload.business,
-      content,
+      content: lines
+        .map(({ text, centered }) =>
+          centered
+            ? ' '.repeat(
+                Math.max(
+                  0,
+                  Math.floor(
+                    (this.thermalTicketFormatter.getWidth() - text.length) / 2,
+                  ),
+                ),
+              ) + text
+            : text,
+        )
+        .join('\n'),
       width: this.thermalTicketFormatter.getWidth(),
       paperWidthMm: this.thermalTicketFormatter.getPaperWidthMm(),
       tracking,

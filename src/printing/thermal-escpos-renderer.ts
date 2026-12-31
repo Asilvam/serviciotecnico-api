@@ -1,4 +1,4 @@
-import type { PrintTicketTrackingInfo } from './interfaces/print-ticket-result.interface';
+import type { ThermalLine } from './thermal-ticket-formatter';
 
 function asciiText(value: string): string {
   return value
@@ -10,21 +10,33 @@ function asciiText(value: string): string {
     .replace(/[^\t\n\r -~]/g, '?');
 }
 
-export function generateThermalEscpos(
-  content: string,
-  tracking: PrintTicketTrackingInfo,
-): Buffer {
-  const text = asciiText(content).trimEnd();
-  const status = asciiText(tracking.statusLabelEs);
-  return Buffer.concat([
-    Buffer.from([0x1b, 0x40]),
-    Buffer.from([0x1b, 0x61, 0x00]),
-    Buffer.from(`${text}\n\n`, 'ascii'),
-    Buffer.from([0x1b, 0x61, 0x01]),
-    Buffer.from(`Estado actual: ${status}\n\n\n`, 'ascii'),
-    Buffer.from([0x1b, 0x61, 0x00]),
-    // Advance the last printed line to the cutter before cutting. Immediate
-    // cutting can leave the ticket footer attached to the next receipt.
-    Buffer.from([0x1d, 0x56, 0x41, 0x00]),
-  ]);
+export function generateThermalEscpos(lines: ThermalLine[]): Buffer {
+  const chunks = [Buffer.from([0x1b, 0x40])];
+  for (const { text, style, centered } of lines) {
+    const value = asciiText(text);
+    // GS !: doble alto, y doble ancho solo si cabe en la linea.
+    const size =
+      style === 'title' && value.length <= 20
+        ? 0x11
+        : style === 'title' || style === 'total'
+          ? 0x01
+          : 0;
+    chunks.push(
+      Buffer.from([
+        0x1b,
+        0x61,
+        centered ? 1 : 0,
+        0x1b,
+        0x45,
+        style ? 1 : 0,
+        0x1d,
+        0x21,
+        size,
+      ]),
+      Buffer.from(value + '\n', 'ascii'),
+    );
+  }
+  // Avanzar hasta la cuchilla y restablecer la alineación.
+  chunks.push(Buffer.from([0x1b, 0x61, 0, 0x0a, 0x0a, 0x1d, 0x56, 0x41, 0]));
+  return Buffer.concat(chunks);
 }

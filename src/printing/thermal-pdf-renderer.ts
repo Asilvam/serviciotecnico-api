@@ -1,6 +1,6 @@
 import { buffer } from 'node:stream/consumers';
 import PDFDocument from 'pdfkit';
-import type { PrintTicketTrackingInfo } from './interfaces/print-ticket-result.interface';
+import type { ThermalLine } from './thermal-ticket-formatter';
 
 const pointsPerMillimeter = 72 / 25.4;
 const pageWidth = 80 * pointsPerMillimeter;
@@ -9,28 +9,17 @@ const topMargin = 12;
 const bottomMargin = 12;
 const fontSize = 7.5;
 const lineHeight = 9.4;
-const minimumPageHeight = 240;
-
-function ticketLines(content: string): string[] {
-  const normalized = content.replace(/\r\n?/g, '\n').trimEnd();
-  return normalized ? normalized.split('\n') : [''];
-}
-
-function calculateThermalPageHeight(lineCount: number): number {
-  const contentHeight = Math.max(1, lineCount) * lineHeight;
-  return Math.max(
-    minimumPageHeight,
-    topMargin + contentHeight + lineHeight * 2 + bottomMargin,
-  );
-}
+const height = (line: ThermalLine) =>
+  line.style === 'title' ? 17 : line.style === 'total' ? 12 : lineHeight;
 
 export async function generateThermalPdf(
   orderNumber: string,
-  content: string,
-  tracking: PrintTicketTrackingInfo,
+  lines: ThermalLine[],
 ): Promise<Buffer> {
-  const lines = ticketLines(content);
-  const pageHeight = calculateThermalPageHeight(lines.length);
+  const pageHeight =
+    topMargin +
+    lines.reduce((sum, line) => sum + height(line), 0) +
+    bottomMargin;
   const usableWidth = pageWidth - horizontalMargin * 2;
   const document = new PDFDocument({
     size: [pageWidth, pageHeight],
@@ -50,27 +39,23 @@ export async function generateThermalPdf(
   document
     .rect(0, 0, pageWidth, pageHeight)
     .fill('#ffffff')
-    .fillColor('#000000')
-    .font('Courier')
-    .fontSize(fontSize);
+    .fillColor('#000000');
 
-  lines.forEach((line, index) => {
-    document.text(line, horizontalMargin, topMargin + index * lineHeight, {
-      width: usableWidth,
+  let y = topMargin;
+  for (const line of lines) {
+    const size =
+      line.style === 'title' ? 13 : line.style === 'total' ? 8.4 : fontSize;
+    document
+      .font(line.style ? 'Courier-Bold' : 'Courier')
+      .fontSize(Math.min(size, usableWidth / (0.6 * line.text.length)));
+    const offset = line.centered
+      ? (usableWidth - document.widthOfString(line.text)) / 2
+      : 0;
+    document.text(line.text, horizontalMargin + offset, y, {
       lineBreak: false,
     });
-  });
-
-  document
-    .font('Helvetica')
-    .fontSize(6.5)
-    .text(
-      `Estado actual: ${tracking.statusLabelEs}`,
-      horizontalMargin,
-      topMargin + (lines.length + 1) * lineHeight,
-      { align: 'center', width: usableWidth },
-    );
-
+    y += height(line);
+  }
   document.end();
   return completed;
 }

@@ -154,20 +154,33 @@ describe('PrintingService', () => {
     expect(ticket).not.toHaveProperty('content');
     expect(ticket).not.toHaveProperty('summary');
     expect(ticket.bytes.subarray(0, 2)).toEqual(Buffer.from([0x1b, 0x40]));
-    expect(
-      ticket.bytes.subarray(5).toString('ascii').split('\n').slice(0, 3),
-    ).toEqual([
-      '                Space X',
-      '       Servicio Tecnico Celulares',
-      '                Quintero',
-    ]);
+    const raw = ticket.bytes.toString('ascii');
+    const centered = '\x1ba\x01';
+    const bold = '\x1bE\x01';
+    const large = '\x1d!\x11';
+    const normal = '\x1bE\x00\x1d!\x00';
+    expect(raw).toContain(
+      centered +
+        bold +
+        large +
+        'Space X\n' +
+        centered +
+        normal +
+        'Servicio Tecnico Celulares\n' +
+        centered +
+        normal +
+        'Quintero\n',
+    );
+    expect(raw).toContain(centered + bold + large + thermalInput.orderNumber);
+    expect(raw).not.toContain(thermalInput.orderId);
+    expect(raw).not.toMatch(/Prioridad|Sin items|Subtotal|Mano de obra|\$0/);
+    expect(raw).toContain('Por definir');
+    expect(raw.match(/EN PROCESO/g)).toHaveLength(1);
+    expect(raw).toContain('Gracias por su preferencia');
     expect(ticket.bytes.toString('ascii')).toContain('Jose Munoz');
     expect(ticket.bytes.toString('ascii')).toContain('Tel: +56 9 1234 5678');
     expect(ticket.bytes.toString('ascii')).not.toContain(
       'https://st.example.com/tracking/signed-token',
-    );
-    expect(ticket.bytes.toString('ascii')).toContain(
-      'Estado actual: EN PROCESO\n\n\n',
     );
     expect(ticket.bytes.includes(Buffer.from([0x1d, 0x28, 0x6b]))).toBe(false);
     expect(ticket.bytes.toString('ascii')).not.toContain('Consulta estado:');
@@ -418,9 +431,9 @@ describe('PrintingService', () => {
 });
 
 it.each([
-  [undefined, 'Sin definir'],
+  [undefined, 'Por definir'],
   [0, '$0'],
-  [40000, '$40000'],
+  [40000, '$40.000'],
 ] as const)(
   'prints the agreed thermal amount %p',
   (finalServiceAmount, expected) => {
@@ -429,8 +442,49 @@ it.each([
       totalCost: 45000,
       finalServiceAmount,
     });
-    expect(
-      text.split('\n').find((line) => line.includes('VALOR FINAL')),
-    ).toContain(expected);
+    expect(text.find((line) => line.text.startsWith('VALOR '))?.text).toContain(
+      expected,
+    );
   },
 );
+
+it('prints a compact completed repair with line totals and the agreed price', () => {
+  const lines = new ThermalTicketFormatter().format({
+    ...thermalInput,
+    createdAt: '2026-12-31T02:38:00Z',
+    estimatedDelivery: '2026-12-31',
+    deliveredAt: '2027-01-02T15:00:00Z',
+    status: 'delivered',
+    serialNumber: 'ABC123',
+    technicianName: 'Alex',
+    diagnosis: 'Pantalla rota',
+    workDone: 'Reemplazo',
+    items: [{ productName: 'Protector', quantity: 2, unitPrice: 15000 }],
+    laborCost: 15000,
+    partsCost: 30000,
+    totalCost: 45000,
+    finalServiceAmount: 40000,
+  });
+  const ticket = lines.map((line) => line.text).join('\n');
+  expect(ticket).toMatch(/Ingreso +30-12-2026 23:38/);
+  expect(ticket).toMatch(/Entregado +02-01-2027/);
+  expect(ticket).not.toContain('Entrega estimada');
+  expect(ticket).toContain('Serie/IMEI: ABC123');
+  expect(ticket).toMatch(/2 x Protector +\$30\.000/);
+  expect(ticket).toMatch(/Subtotal +\$45\.000/);
+  expect(lines.find((line) => line.style === 'total')?.text).toMatch(
+    /VALOR FINAL +\$40\.000/,
+  );
+});
+
+it('wraps long fields without losing the price or shifting the estimated day', () => {
+  const lines = new ThermalTicketFormatter().format({
+    ...thermalInput,
+    estimatedDelivery: '2027-01-01',
+    customerName: 'A'.repeat(90),
+    items: [{ productName: 'X'.repeat(36), quantity: 1, unitPrice: 1200 }],
+  });
+  expect(lines.every((line) => line.text.length <= 40)).toBe(true);
+  expect(lines.some((line) => line.text.trim() === '$1.200')).toBe(true);
+  expect(lines.some((line) => line.text.endsWith('01-01-2027'))).toBe(true);
+});

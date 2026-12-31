@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { STATUS_LABELS, PRIORITY_LABELS } from './print-labels';
+import { STATUS_LABELS } from './print-labels';
 
 export interface ThermalTicketInput {
   business?: { name: string; phone: string };
@@ -33,103 +33,109 @@ export interface ThermalTicketInput {
   }>;
 }
 
+export interface ThermalLine {
+  text: string;
+  style?: 'bold' | 'title' | 'total';
+  centered?: boolean;
+}
+
 @Injectable()
 export class ThermalTicketFormatter {
   private readonly width = 40;
   private readonly paperWidthMm = 80;
 
-  format(input: ThermalTicketInput): string {
-    const lines: string[] = [];
+  format(input: ThermalTicketInput): ThermalLine[] {
+    const lines: ThermalLine[] = [];
+    const add = (
+      text: string,
+      style?: ThermalLine['style'],
+      centered = false,
+    ) => {
+      for (const part of this.wrap(text))
+        lines.push({ text: part, style, centered });
+    };
+    const separator = (char = '-') => add(char.repeat(this.width));
+    const row = (
+      label: string,
+      value: string,
+      style?: ThermalLine['style'],
+    ) => {
+      const left = this.wrap(label);
+      const last = left.pop() ?? '';
+      for (const part of left) add(part);
+      const gap = this.width - last.length - value.length;
+      if (gap < 1) add(last);
+      lines.push({
+        text:
+          gap < 1 ? value.padStart(this.width) : last + ' '.repeat(gap) + value,
+        style,
+      });
+    };
+    const names =
+      input.business?.name.split(/\r?\n/).filter((line) => line.trim()) ?? [];
+    add(names[0] ?? 'SERVICIO TECNICO', 'title', true);
+    for (const line of names.slice(1)) add(line, undefined, true);
+    if (input.business?.phone)
+      add(`Tel: ${input.business.phone}`, undefined, true);
+    separator('=');
+    add('ORDEN DE SERVICIO', 'bold', true);
+    add(input.orderNumber, 'title', true);
+    separator('=');
+    if (input.createdAt) row('Ingreso', this.formatDate(input.createdAt));
+    row('Estado', STATUS_LABELS[input.status] ?? input.status);
+    if (input.deliveredAt) row('Entregado', this.formatDate(input.deliveredAt));
+    else if (input.estimatedDelivery)
+      row('Entrega estimada', this.formatDate(input.estimatedDelivery, true));
 
-    const businessName = input.business?.name ?? 'SERVICIO TECNICO';
-    for (const nameLine of businessName.split(/\r?\n/)) {
-      lines.push(...this.wrap(nameLine).map((line) => this.center(line)));
-    }
-    if (input.business?.phone) {
-      lines.push(this.center(`Tel: ${input.business.phone}`));
-    }
-    lines.push(this.center('ORDEN DE SERVICIO'));
-    lines.push(this.separator());
-    lines.push(`Orden: ${input.orderNumber}`);
-    lines.push(`ID: ${input.orderId}`);
-    lines.push(`Fecha: ${this.formatDate(input.createdAt)}`);
-    lines.push(`Estado: ${STATUS_LABELS[input.status] ?? input.status}`);
-    lines.push(
-      `Prioridad: ${PRIORITY_LABELS[input.priority] ?? input.priority}`,
+    separator();
+    add(`Cliente: ${input.customerName?.trim() || 'Cliente no disponible'}`);
+    if (input.technicianName?.trim()) add(`Tecnico: ${input.technicianName}`);
+    separator();
+    add(
+      [input.deviceBrand, input.deviceModel].filter(Boolean).join(' '),
+      'bold',
     );
-    lines.push(this.separator());
+    add(input.deviceType);
+    if (input.serialNumber?.trim()) add(`Serie/IMEI: ${input.serialNumber}`);
 
-    lines.push('CLIENTE');
-    lines.push(`- ${input.customerName ?? 'N/A'}`);
-
-    lines.push('TECNICO');
-    lines.push(`- ${input.technicianName ?? 'Sin asignar'}`);
-    lines.push(this.separator());
-
-    lines.push('EQUIPO');
-    lines.push(`${input.deviceType} / ${input.deviceBrand}`);
-    if (input.deviceModel) {
-      lines.push(`Modelo: ${input.deviceModel}`);
-    }
-    if (input.serialNumber) {
-      lines.push(`Serie: ${input.serialNumber}`);
-    }
-    lines.push(this.separator());
-
-    lines.push('FALLA REPORTADA');
-    lines.push(...this.wrap(input.problemDescription));
-
-    if (input.diagnosis) {
-      lines.push(this.separator());
-      lines.push('DIAGNOSTICO');
-      lines.push(...this.wrap(input.diagnosis));
+    for (const [label, value] of [
+      ['FALLA REPORTADA', input.problemDescription],
+      ['DIAGNOSTICO', input.diagnosis],
+      ['TRABAJO REALIZADO', input.workDone],
+    ] as const) {
+      if (!value?.trim()) continue;
+      separator();
+      add(label, 'bold');
+      add(value);
     }
 
-    if (input.workDone) {
-      lines.push(this.separator());
-      lines.push('TRABAJO REALIZADO');
-      lines.push(...this.wrap(input.workDone));
-    }
-
-    lines.push(this.separator());
-    lines.push('ITEMS');
-    if (!input.items.length) {
-      lines.push('Sin items');
-    } else {
-      for (const item of input.items) {
-        lines.push(...this.wrap(`${item.quantity} x ${item.productName}`));
-        lines.push(this.right(`$${this.currency(item.unitPrice)} c/u`));
+    const labor = input.laborCost ?? 0;
+    const parts = input.partsCost ?? 0;
+    const subtotal = input.totalCost ?? labor + parts;
+    if (input.items.length || labor || parts || subtotal) {
+      separator();
+      if (input.items.length) {
+        add('REPUESTOS Y SERVICIOS', 'bold');
+        for (const item of input.items) {
+          row(
+            `${item.quantity} x ${item.productName}`,
+            this.currency(item.quantity * item.unitPrice),
+          );
+        }
+      } else if (parts) {
+        row('Repuestos y servicios', this.currency(parts));
       }
+      if (labor) row('Mano de obra', this.currency(labor));
+      if (subtotal) row('Subtotal', this.currency(subtotal));
     }
 
-    lines.push(this.separator());
-    lines.push(
-      this.row('Mano de obra', `$${this.currency(input.laborCost ?? 0)}`),
-    );
-    lines.push(this.row('Items', `$${this.currency(input.partsCost ?? 0)}`));
-    lines.push(this.row('Subtotal', `$${this.currency(input.totalCost ?? 0)}`));
+    separator('=');
     const amount = input.finalServiceAmount;
-    lines.push(
-      this.row(
-        'VALOR FINAL',
-        amount == null ? 'Sin definir' : `$${this.currency(amount)}`,
-      ),
-    );
-
-    if (input.estimatedDelivery) {
-      lines.push(
-        `Entrega estimada: ${this.formatCalendarDate(input.estimatedDelivery)}`,
-      );
-    }
-    if (input.deliveredAt) {
-      lines.push(`Entregado: ${this.formatDate(input.deliveredAt)}`);
-    }
-
-    lines.push(this.separator());
-    lines.push(this.center('Gracias por su preferencia'));
-    lines.push('\n\n');
-
-    return lines.join('\n');
+    if (amount == null) row('VALOR DEL SERVICIO', 'Por definir', 'bold');
+    else row('VALOR FINAL', this.currency(amount), 'total');
+    separator('=');
+    add('Gracias por su preferencia', undefined, true);
+    return lines;
   }
 
   getWidth(): number {
@@ -140,90 +146,41 @@ export class ThermalTicketFormatter {
     return this.paperWidthMm;
   }
 
-  private separator(char = '-'): string {
-    return char.repeat(this.width);
-  }
-
-  private center(text: string): string {
-    const value = this.trim(text);
-    if (value.length >= this.width) {
-      return value;
-    }
-    const left = Math.floor((this.width - value.length) / 2);
-    return `${' '.repeat(left)}${value}`;
-  }
-
-  private right(text: string): string {
-    const value = this.trim(text);
-    if (value.length >= this.width) {
-      return value;
-    }
-    return `${' '.repeat(this.width - value.length)}${value}`;
-  }
-
-  private row(left: string, right: string): string {
-    const leftValue = this.trim(left);
-    const rightValue = this.trim(right);
-    if (leftValue.length + rightValue.length + 1 > this.width) {
-      return `${leftValue}\n${this.right(rightValue)}`;
-    }
-    const spaces = this.width - leftValue.length - rightValue.length;
-    return `${leftValue}${' '.repeat(spaces)}${rightValue}`;
-  }
-
   private wrap(text: string): string[] {
-    const value = this.trim(text);
-    if (!value) {
-      return [''];
-    }
-
-    const words = value.split(/\s+/);
     const result: string[] = [];
     let current = '';
-
-    for (const word of words) {
-      const next = current ? `${current} ${word}` : word;
-      if (next.length <= this.width) {
-        current = next;
-        continue;
-      }
-      if (current) {
+    for (let word of text.trim().split(/\s+/)) {
+      if (current && current.length + 1 + word.length > this.width) {
         result.push(current);
+        current = '';
       }
-      current = word;
+      while (word.length > this.width) {
+        result.push(word.slice(0, this.width));
+        word = word.slice(this.width);
+      }
+      current = current ? `${current} ${word}` : word;
     }
-
-    if (current) {
-      result.push(current);
-    }
-
+    if (current) result.push(current);
     return result;
   }
 
-  private trim(value?: string): string {
-    return (value ?? '').replace(/\s+/g, ' ').trim();
-  }
-
-  private formatDate(date?: Date | string): string {
-    if (!date) {
-      return 'N/A';
-    }
-    return new Date(date).toLocaleString('es-CL', {
-      dateStyle: 'short',
-      timeStyle: 'short',
-      hour12: false,
-      timeZone: 'America/Santiago',
-    });
-  }
-
-  private formatCalendarDate(date: Date | string): string {
-    return new Date(date).toLocaleDateString('es-CL', {
-      dateStyle: 'short',
-      timeZone: 'UTC',
-    });
+  private formatDate(date: Date | string, calendarOnly = false): string {
+    return new Date(date)
+      .toLocaleString('es-CL', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        ...(!calendarOnly && {
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }),
+        timeZone: calendarOnly ? 'UTC' : 'America/Santiago',
+      })
+      .replace(',', '');
   }
 
   private currency(value: number): string {
-    return Math.round(value).toString();
+    return '$' + Math.round(value).toLocaleString('es-CL');
   }
 }

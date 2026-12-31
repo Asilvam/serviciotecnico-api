@@ -449,7 +449,7 @@ La API **no imprime físicamente por sí sola**. Crea un trabajo correlacionado,
 
 Cada solicitud puede elegir el documento con `printerProfile`:
 
-- `thermal_escpos`: ticket de 80 mm, 40 columnas y estado sin QR. El encabezado respeta y centra cada línea del nombre comercial.
+- `thermal_escpos`: ticket de 80 mm, 40 columnas y estado sin QR. El encabezado centra las líneas del nombre comercial y destaca el folio. El estado aparece una sola vez. El ticket omite ID interno, prioridad y secciones sin datos. Los importes por ítem incluyen la cantidad. El valor final acordado puede ser $0 y solo figura «Por definir» si falta.
 - `system_pdf`: resumen A4 o Carta con cliente, técnico, equipo, falla,
   diagnóstico, trabajo, repuestos, costos, fechas y QR. El agent lo envía a la
   impresora predeterminada del equipo.
