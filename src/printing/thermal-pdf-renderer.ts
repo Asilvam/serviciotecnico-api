@@ -1,6 +1,5 @@
 import { buffer } from 'node:stream/consumers';
 import PDFDocument from 'pdfkit';
-import QRCode from 'qrcode';
 import type { PrintTicketTrackingInfo } from './interfaces/print-ticket-result.interface';
 
 const pointsPerMillimeter = 72 / 25.4;
@@ -10,9 +9,6 @@ const topMargin = 12;
 const bottomMargin = 12;
 const fontSize = 7.5;
 const lineHeight = 9.4;
-const qrSize = 92;
-const qrGap = 8;
-const qrCaptionHeight = 34;
 const minimumPageHeight = 240;
 
 function ticketLines(content: string): string[] {
@@ -24,7 +20,7 @@ function calculateThermalPageHeight(lineCount: number): number {
   const contentHeight = Math.max(1, lineCount) * lineHeight;
   return Math.max(
     minimumPageHeight,
-    topMargin + contentHeight + qrGap + qrSize + qrCaptionHeight + bottomMargin,
+    topMargin + contentHeight + lineHeight * 2 + bottomMargin,
   );
 }
 
@@ -36,12 +32,6 @@ export async function generateThermalPdf(
   const lines = ticketLines(content);
   const pageHeight = calculateThermalPageHeight(lines.length);
   const usableWidth = pageWidth - horizontalMargin * 2;
-  const qrBuffer = await QRCode.toBuffer(tracking.url, {
-    type: 'png',
-    errorCorrectionLevel: 'M',
-    margin: 1,
-    width: 220,
-  });
   const document = new PDFDocument({
     size: [pageWidth, pageHeight],
     margins: {
@@ -71,29 +61,13 @@ export async function generateThermalPdf(
     });
   });
 
-  const qrTop = topMargin + lines.length * lineHeight + qrGap;
-  document.image(qrBuffer, (pageWidth - qrSize) / 2, qrTop, {
-    width: qrSize,
-    height: qrSize,
-  });
   document
-    .font('Helvetica-Bold')
-    .fontSize(7.5)
-    .text(
-      'CONSULTA EL ESTADO DE TU ORDEN',
-      horizontalMargin,
-      qrTop + qrSize + 4,
-      {
-        align: 'center',
-        width: usableWidth,
-      },
-    )
     .font('Helvetica')
     .fontSize(6.5)
     .text(
       `Estado actual: ${tracking.statusLabelEs}`,
       horizontalMargin,
-      qrTop + qrSize + 15,
+      topMargin + (lines.length + 1) * lineHeight,
       { align: 'center', width: usableWidth },
     );
 

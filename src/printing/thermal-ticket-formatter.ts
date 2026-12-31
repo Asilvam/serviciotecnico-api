@@ -42,7 +42,9 @@ export class ThermalTicketFormatter {
     const lines: string[] = [];
 
     const businessName = input.business?.name ?? 'SERVICIO TECNICO';
-    lines.push(...this.wrap(businessName).map((line) => this.center(line)));
+    for (const nameLine of businessName.split(/\r?\n/)) {
+      lines.push(...this.wrap(nameLine).map((line) => this.center(line)));
+    }
     if (input.business?.phone) {
       lines.push(this.center(`Tel: ${input.business.phone}`));
     }

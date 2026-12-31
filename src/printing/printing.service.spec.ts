@@ -120,7 +120,11 @@ describe('PrintingService', () => {
     );
   });
 
-  it('sends ready-to-print ESC/POS to a compatible Windows agent', async () => {
+  it('centers each commercial name line in the ESC/POS ticket', async () => {
+    jest.spyOn(businessService, 'getDetails').mockResolvedValueOnce({
+      name: 'Space X\nServicio Técnico Celulares\nQuintero',
+      phone: '+56 9 1234 5678',
+    });
     const dispatchToPrinter = jest
       .fn<Promise<unknown>, [string, PrintTicketResult]>()
       .mockResolvedValue({ accepted: true, jobId: queuedJob.jobId });
@@ -150,18 +154,23 @@ describe('PrintingService', () => {
     expect(ticket).not.toHaveProperty('content');
     expect(ticket).not.toHaveProperty('summary');
     expect(ticket.bytes.subarray(0, 2)).toEqual(Buffer.from([0x1b, 0x40]));
+    expect(
+      ticket.bytes.subarray(5).toString('ascii').split('\n').slice(0, 3),
+    ).toEqual([
+      '                Space X',
+      '       Servicio Tecnico Celulares',
+      '                Quintero',
+    ]);
     expect(ticket.bytes.toString('ascii')).toContain('Jose Munoz');
     expect(ticket.bytes.toString('ascii')).toContain('Tel: +56 9 1234 5678');
-    expect(ticket.bytes.toString('ascii')).toContain(
+    expect(ticket.bytes.toString('ascii')).not.toContain(
       'https://st.example.com/tracking/signed-token',
     );
-    const qrPrint = Buffer.from([
-      0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30,
-    ]);
-    expect(ticket.bytes.includes(qrPrint)).toBe(true);
     expect(ticket.bytes.toString('ascii')).toContain(
       'Estado actual: EN PROCESO\n\n\n',
     );
+    expect(ticket.bytes.includes(Buffer.from([0x1d, 0x28, 0x6b]))).toBe(false);
+    expect(ticket.bytes.toString('ascii')).not.toContain('Consulta estado:');
     expect(ticket.bytes.subarray(-4)).toEqual(
       Buffer.from([0x1d, 0x56, 0x41, 0x00]),
     );
@@ -195,6 +204,7 @@ describe('PrintingService', () => {
       throw new Error('Expected a prepared thermal PDF');
     }
     expect(ticket.pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
+    expect(ticket.pdf.toString('latin1')).not.toContain('/Subtype /Image');
     expect(ticket.pdf.toString('latin1')).toMatch(/MediaBox \[0 0 226\.77165/);
     expect(ticket).not.toHaveProperty('content');
     expect(ticket).not.toHaveProperty('tracking');

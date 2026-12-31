@@ -102,7 +102,10 @@ export class PrintingService {
       ticket = await this.generateTicket(
         {
           ...payload,
-          business: { ...business, name: business.name.replace(/\n/g, ' ') },
+          business:
+            printerProfile === 'system_pdf'
+              ? { ...business, name: business.name.replace(/\n/g, ' ') }
+              : business,
         },
         job.jobId,
         printerId,
