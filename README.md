@@ -28,7 +28,7 @@ API REST construida con [NestJS](https://nestjs.com/) para gestionar un negocio 
 
 - Node.js `22.19.0` o una versión compatible de Node 22
 - npm `10.9.3` o compatible
-- Acceso a una base de datos MongoDB Atlas
+- Acceso a MongoDB local o Atlas
 
 ## Instalación
 
@@ -38,16 +38,21 @@ npm install
 
 ## Configuración
 
-El proyecto incluye un archivo `/.env.example`. Cópialo a `/.env`:
+Si aún no existe `.env`, copia `.env.example` a `.env`. Reemplaza los ejemplos de `JWT_SECRET` y `PRINT_TOKEN` por dos secretos aleatorios distintos. Genera cada uno por separado con `openssl rand -hex 32`. Solo el agente necesita una copia de `PRINT_TOKEN`.
 
-```bash
-cp .env.example .env
-```
+| Entorno | Configuración |
+|---|---|
+| Local | Node 22, puerto 3500 y MongoDB local o una base de pruebas de Atlas. Omite `API_PREFIX`. |
+| Heroku | Define `NODE_ENV=production`, la conexión, la base y ambos secretos. Heroku asigna `PORT`. Omite `API_PREFIX` al servir desde la raíz. |
+| cPanel de pruebas | Usa `API_PREFIX=api-st-v2` para `https://luzinterior.org/api-st-v2`. La ruta de Socket.IO queda en `/api-st-v2/socket.io`, Swagger en `/api-st-v2/api` y la comprobación de salud en `/api-st-v2/health`. |
 
-Variables disponibles:
+Si defines `CORS_ORIGINS`, la lista sustituye a la predeterminada. Para la prueba con Cloudflare incluye el origen exacto del preview, por ejemplo `https://develop.serviciotecnico-front.pages.dev`. Configura el frontend y el agente con la misma URL base de API.
+
+### Variables disponibles
 
 | Variable | Descripción | Ejemplo / valor local |
 |---|---|---|
+| `API_PREFIX` | Subruta HTTP y de Socket.IO | Sin prefijo |
 | `PORT` | Puerto HTTP de la API | `3500` |
 | `NODE_ENV` | Ambiente de ejecución | `development` |
 | `CORS_ORIGINS` | Lista de orígenes permitidos separados por coma | `http://localhost:5173,https://st.serviciosasm.cl` |
@@ -57,7 +62,7 @@ Variables disponibles:
 | `SWAGGER_VERSION` | Version de la API en Swagger | `1.0` |
 | `MONGODB_URI` | URI de conexión a MongoDB Atlas | `mongodb+srv://...` |
 | `MONGODB_DB` | Nombre de la base de datos | `serviciotecnico` |
-| `JWT_SECRET` | Secreto para firmar JWT | `cambia-esto-en-produccion` |
+| `JWT_SECRET` | Secreto para firmar JWT | Secreto aleatorio propio de la API |
 | `PRINT_TOKEN` | Secreto compartido exclusivamente con el print agent | valor aleatorio largo |
 | `DEFAULT_PRINTER_ID` | Impresora lógica que recibe los trabajos | `default-printer` |
 | `PRINT_PROFILE` | Perfil usado si la solicitud no especifica uno | `thermal_escpos` |
@@ -111,7 +116,7 @@ Respuesta esperada:
 Una vez levantada la API:
 
 ```text
-http://localhost:3500/${SWAGGER_PATH:-api}
+http://localhost:3500/api
 ```
 
 ### Cómo usar Bearer token en Swagger
@@ -420,8 +425,7 @@ curl -X POST http://localhost:3500/service-orders/ORDER_ID/print \
 ```
 
 `printerProfile` acepta `thermal_escpos` o `system_pdf`. Si se omite, la API usa
-`PRINT_PROFILE`. Elegir “No imprimir” en el frontend no llama este endpoint ni
-crea un trabajo.
+`PRINT_PROFILE`. Pulsar **Aceptar** en la confirmación de creación o **Cancelar** en el selector cierra el diálogo sin solicitar una impresión.
 
 Respuesta esperada:
 
@@ -445,7 +449,7 @@ Cada solicitud puede elegir el documento con `printerProfile`:
 
 - `thermal_escpos`: ticket de 80 mm, 40 columnas y estado sin QR. El encabezado centra las líneas del nombre comercial y destaca el folio. El estado aparece una sola vez. El ticket omite ID interno, prioridad y secciones sin datos. Los importes por ítem incluyen la cantidad. El valor final acordado puede ser $0 y solo figura «Por definir» si falta.
 - `system_pdf`: resumen A4 o Carta con cliente, técnico, equipo, falla,
-  diagnóstico, trabajo, repuestos, costos y fechas. El agent lo envía a la
+  diagnóstico, trabajo, repuestos, costos y fechas, sin QR ni enlace público. El agent lo envía a la
   impresora predeterminada del equipo.
 
 `PRINT_PROFILE` queda como fallback para clientes antiguos o solicitudes que no
@@ -458,7 +462,7 @@ El flujo recomendado es:
 3. Si el usuario confirma, se llama `POST /service-orders/:id/print`.
 4. El backend genera y despacha el documento al agent registrado para `DEFAULT_PRINTER_ID`.
 5. El agent confirma recepción, encola e imprime un documento a la vez.
-6. El agent emite `print_sent` cuando el USB o la cola del sistema acepta los datos, o `print_error` con resultado confirmado o incierto.
+6. El agent emite `print_sent` cuando el transporte o la cola del sistema acepta los datos, o `print_error` con resultado confirmado o incierto.
 7. El frontend consulta `GET /print-jobs/:jobId` hasta obtener el resultado final.
 
 La consulta pública de órdenes se retiró. Los enlaces de comprobantes anteriores dejarán de funcionar al desplegar esta versión. No se requiere migrar datos.
@@ -555,6 +559,6 @@ src/
 ## Observaciones
 
 - El proyecto usa MongoDB vía TypeORM.
-- El puerto local documentado es `3500` porque coincide con el `.env` actual.
+- El puerto local predeterminado es `3500`.
 - Si cambias `PORT`, actualiza también tus herramientas cliente como Swagger/Insomnia.
 - La impresión actualmente está orientada a **80 mm**, no a 58 mm.
