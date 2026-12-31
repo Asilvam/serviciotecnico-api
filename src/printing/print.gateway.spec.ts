@@ -52,11 +52,6 @@ const ticket: PrintTicketResult = {
   width: 40,
   paperWidthMm: 80,
   generatedAt: new Date().toISOString(),
-  tracking: {
-    url: 'https://st.example.com/tracking/token',
-    status: 'pending',
-    statusLabelEs: 'PENDIENTE',
-  },
   summary: {
     status: 'pending',
     statusLabelEs: 'PENDIENTE',

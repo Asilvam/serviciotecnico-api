@@ -1,6 +1,5 @@
 import { buffer } from 'node:stream/consumers';
 import PDFDocument from 'pdfkit';
-import QRCode from 'qrcode';
 import type {
   PrintDocumentSummary,
   SystemPaperSize,
@@ -11,7 +10,6 @@ type SummaryPdfInput = {
   paperSize: SystemPaperSize;
   business?: { name: string; phone: string };
   summary: PrintDocumentSummary;
-  trackingUrl: string;
   generatedAt: string;
 };
 
@@ -172,12 +170,6 @@ function addSummary(
 export async function generateSystemPdf(
   data: SummaryPdfInput,
 ): Promise<Buffer> {
-  const qrBuffer = await QRCode.toBuffer(data.trackingUrl, {
-    type: 'png',
-    errorCorrectionLevel: 'M',
-    margin: 1,
-    width: 180,
-  });
   const document = new PDFDocument({
     size: data.paperSize,
     margins: { top: 42, right: 48, bottom: 42, left: 48 },
@@ -267,35 +259,12 @@ export async function generateSystemPdf(
   addSummary(document, data.summary);
   document.moveDown(1);
 
-  if (document.y > document.page.height - 205) {
-    document.addPage();
-  }
-  const qrY = document.y;
-  document.image(qrBuffer, document.page.margins.left, qrY, {
-    fit: [112, 112],
-  });
   document
-    .font('Helvetica-Bold')
-    .fontSize(11)
-    .fillColor('#173b57')
-    .text(
-      'Consulta el estado de tu orden',
-      document.page.margins.left + 130,
-      qrY + 12,
-    )
     .font('Helvetica')
     .fontSize(8)
-    .fillColor('#475569')
-    .text(data.trackingUrl, document.page.margins.left + 130, qrY + 34, {
-      width: 350,
-      link: data.trackingUrl,
-      underline: true,
-    })
-    .moveDown(0.6)
     .fillColor('#64748b')
     .text(
       `Documento generado: ${formatDate(data.generatedAt)}. La confirmación indica envío a la cola del sistema; no confirma la salida física del papel.`,
-      { width: 350 },
     );
 
   const pdf = buffer(document);

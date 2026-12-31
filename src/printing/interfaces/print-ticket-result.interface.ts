@@ -11,12 +11,6 @@ export type SystemPaperSize = 'A4' | 'LETTER';
 export const MAX_SYSTEM_PDF_BYTES = 750 * 1024;
 export const MAX_THERMAL_ESCPOS_BYTES = 128 * 1024;
 
-export interface PrintTicketTrackingInfo {
-  url: string;
-  status: string;
-  statusLabelEs: string;
-}
-
 export interface PrintDocumentSummary {
   createdAt?: string;
   status: string;
@@ -61,7 +55,6 @@ interface ThermalPrintTicket extends PrintDocumentJob {
   content: string;
   width: number;
   paperWidthMm: number;
-  tracking: PrintTicketTrackingInfo;
   summary: PrintDocumentSummary;
 }
 

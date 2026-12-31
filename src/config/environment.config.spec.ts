@@ -16,8 +16,6 @@ describe('validateEnvironment', () => {
         PRINT_ACK_TIMEOUT_MS: 2500,
         PRINT_PROFILE: 'thermal_escpos',
         SYSTEM_PAPER_SIZE: 'LETTER',
-        TRACKING_RETENTION_DAYS: 30,
-        TRACKING_SECRET: 'jwt-secret-for-tests',
       }),
     );
   });
@@ -55,17 +53,6 @@ describe('validateEnvironment', () => {
         MONGODB_URI: 'mongodb://database/serviciotecnico',
       }),
     ).toThrow('JWT_SECRET');
-  });
-
-  it('never uses a tracking placeholder and falls back to JWT_SECRET', () => {
-    const result = validateEnvironment({
-      NODE_ENV: 'development',
-      JWT_SECRET: 'jwt-secret-for-tests',
-      PRINT_TOKEN: 'print-secret-for-tests',
-      TRACKING_SECRET: 'replace-with-a-different-long-random-secret',
-    });
-
-    expect(result.TRACKING_SECRET).toBe('jwt-secret-for-tests');
   });
 
   it('requires the database URI in production', () => {

@@ -96,8 +96,12 @@ describe('CustomersService', () => {
     ])(
       'creates a customer without querying or storing empty identifiers: %o',
       async (input) => {
-        mockCustomerRepository.create.mockImplementation((value) => value);
-        mockCustomerRepository.save.mockImplementation(async (value) => value);
+        mockCustomerRepository.create.mockImplementation(
+          (value: Partial<Customer>) => value,
+        );
+        mockCustomerRepository.save.mockImplementation((value: Customer) =>
+          Promise.resolve(value),
+        );
 
         await service.create(input);
         await service.create({ name: 'Otro cliente sin datos de contacto' });

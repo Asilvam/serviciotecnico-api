@@ -63,9 +63,6 @@ Variables disponibles:
 | `PRINT_PROFILE` | Perfil usado si la solicitud no especifica uno | `thermal_escpos` |
 | `SYSTEM_PAPER_SIZE` | Tamaño del resumen PDF: `A4` o `LETTER` | `LETTER` |
 | `PRINT_ACK_TIMEOUT_MS` | Tiempo máximo para que el agent acepte el job | `5000` |
-| `PUBLIC_TRACKING_BASE_URL` | Origen público usado para construir el QR | `http://localhost:5173` |
-| `TRACKING_SECRET` | Secreto para firmar enlaces de seguimiento; usa JWT_SECRET como fallback | valor aleatorio largo |
-| `TRACKING_RETENTION_DAYS` | Días que se conserva el seguimiento después de entrega o cancelación | `30` |
 
 ### Notas importantes
 
@@ -73,11 +70,9 @@ Variables disponibles:
   servicios y el bootstrap las consumen mediante `ConfigService`.
 - `JWT_SECRET` y `PRINT_TOKEN` deben contener valores reales; los placeholders
   como `changeme` o `replace-*` detienen el arranque.
-- Si `TRACKING_SECRET` está ausente o conserva el placeholder del ejemplo, se
-  usa el `JWT_SECRET` validado. El placeholder nunca se utiliza para firmar QR.
 - En producción, `MONGODB_URI` es obligatorio.
 - `PORT`, `PRINT_ACK_TIMEOUT_MS`, `PRINT_PROFILE`, `SYSTEM_PAPER_SIZE` y
-  `TRACKING_RETENTION_DAYS` y `CORS_ORIGINS` se validan antes de abrir el
+  `CORS_ORIGINS` se validan antes de abrir el
   servidor.
 - En local, si tu `.env` tiene `PORT=3500`, la API levantará en `http://localhost:3500`.
 - En `src/main.ts`, el fallback es `3500`, pero **solo se usa si `PORT` no está definido**.
@@ -275,7 +270,6 @@ Comportamiento:
 - `POST /service-orders/:id/print` (Admin, Recepcion y Tecnico)
 - `POST /service-orders/:id/print-80mm` (alias compatible)
 - `GET /print-jobs/:jobId` (usuarios autenticados)
-- `GET /tracking/:token` (consulta pública con token firmado)
 
 Estados disponibles:
 
@@ -451,7 +445,7 @@ Cada solicitud puede elegir el documento con `printerProfile`:
 
 - `thermal_escpos`: ticket de 80 mm, 40 columnas y estado sin QR. El encabezado centra las líneas del nombre comercial y destaca el folio. El estado aparece una sola vez. El ticket omite ID interno, prioridad y secciones sin datos. Los importes por ítem incluyen la cantidad. El valor final acordado puede ser $0 y solo figura «Por definir» si falta.
 - `system_pdf`: resumen A4 o Carta con cliente, técnico, equipo, falla,
-  diagnóstico, trabajo, repuestos, costos, fechas y QR. El agent lo envía a la
+  diagnóstico, trabajo, repuestos, costos y fechas. El agent lo envía a la
   impresora predeterminada del equipo.
 
 `PRINT_PROFILE` queda como fallback para clientes antiguos o solicitudes que no
@@ -467,7 +461,7 @@ El flujo recomendado es:
 6. El agent emite `print_sent` cuando el USB o la cola del sistema acepta los datos, o `print_error` con resultado confirmado o incierto.
 7. El frontend consulta `GET /print-jobs/:jobId` hasta obtener el resultado final.
 
-El QR contiene un enlace firmado a `/tracking/:token`. Ese endpoint expone únicamente número de orden, equipo, estado y fechas públicas. Las órdenes `completed` continúan visibles hasta ser entregadas. Las órdenes `delivered` y `cancelled` conservan el seguimiento durante `TRACKING_RETENTION_DAYS`; después el endpoint responde `410 Gone` con un mensaje de seguimiento expirado.
+La consulta pública de órdenes se retiró. Los enlaces de comprobantes anteriores dejarán de funcionar al desplegar esta versión. No se requiere migrar datos.
 
 Los trabajos se persisten en la colección MongoDB `print_jobs`. `jobId` tiene índice único y `expiresAt` usa un índice TTL de 30 días. Los estados terminales son `sent_to_printer`, `sent_to_printer_with_warning`, `failed` y `unknown`; este último impide reintentos automáticos cuando no puede asegurarse si el dispositivo alcanzó a recibir los datos.
 

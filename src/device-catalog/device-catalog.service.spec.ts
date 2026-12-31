@@ -4,6 +4,12 @@ import { DeviceCatalogService } from './device-catalog.service';
 
 const brandId = new ObjectId().toHexString();
 const modelId = new ObjectId().toHexString();
+type UpdateArgs = [
+  filter: { normalizedName: string; brandId?: string },
+  update: object,
+  options: { upsert: boolean },
+];
+
 function setup() {
   const brands = {
     findOne: jest.fn().mockResolvedValue({
@@ -12,7 +18,9 @@ function setup() {
       active: true,
     }),
     find: jest.fn().mockResolvedValue([]),
-    updateOne: jest.fn().mockResolvedValue({}),
+    updateOne: jest
+      .fn<Promise<void>, UpdateArgs>()
+      .mockResolvedValue(undefined),
   };
   const models = {
     findOne: jest.fn().mockResolvedValue({
@@ -23,7 +31,9 @@ function setup() {
       category: 'phone',
     }),
     find: jest.fn().mockResolvedValue([]),
-    updateOne: jest.fn().mockResolvedValue({}),
+    updateOne: jest
+      .fn<Promise<void>, UpdateArgs>()
+      .mockResolvedValue(undefined),
   };
   const service = new DeviceCatalogService(brands as never, models as never);
   return { service, brands, models };
@@ -31,12 +41,20 @@ function setup() {
 describe('device catalog integration', () => {
   it('keeps the stored category and brand when optional update fields are undefined', async () => {
     const { service } = setup();
-    await expect(service.resolveUpdate(
-      { deviceType: 'CELULAR', deviceBrandId: brandId },
-      { deviceType: undefined, deviceBrandId: undefined, deviceModelId: modelId },
-    )).resolves.toMatchObject({
-      deviceBrandId: brandId, deviceModelId: modelId,
-      deviceBrand: 'SAMSUNG', deviceModel: 'GALAXY A04',
+    await expect(
+      service.resolveUpdate(
+        { deviceType: 'CELULAR', deviceBrandId: brandId },
+        {
+          deviceType: undefined,
+          deviceBrandId: undefined,
+          deviceModelId: modelId,
+        },
+      ),
+    ).resolves.toMatchObject({
+      deviceBrandId: brandId,
+      deviceModelId: modelId,
+      deviceBrand: 'SAMSUNG',
+      deviceModel: 'GALAXY A04',
     });
   });
 

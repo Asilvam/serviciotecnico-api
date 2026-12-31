@@ -5,7 +5,6 @@ export interface ThermalTicketInput {
   business?: { name: string; phone: string };
   orderId: string;
   orderNumber: string;
-  trackingToken: string;
   createdAt?: Date | string;
   status: string;
   priority: string;

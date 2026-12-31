@@ -12,7 +12,6 @@ import type { PrintJobResult } from './interfaces/print-ticket-result.interface'
 const thermalInput = {
   orderId: '67d0f4a5f99f719467f91a07',
   orderNumber: 'OT-0001',
-  trackingToken: 'signed-token',
   status: 'in_progress',
   priority: 'medium',
   customerId: '67d0f4a5f99f719467f91a02',
@@ -70,7 +69,7 @@ describe('PrintingService', () => {
     expect(createSpy).not.toHaveBeenCalled();
   });
 
-  it('dispatches a correlated job with public tracking information', async () => {
+  it('dispatches a correlated job without public links', async () => {
     const dispatchToPrinter = jest.fn().mockResolvedValue({
       accepted: true,
       jobId: 'acknowledged-job',
@@ -88,7 +87,6 @@ describe('PrintingService', () => {
       jobs,
       new ConfigService({
         DEFAULT_PRINTER_ID: 'reception-80mm',
-        PUBLIC_TRACKING_BASE_URL: 'https://st.example.com/',
       }),
       businessService,
     );
@@ -101,6 +99,10 @@ describe('PrintingService', () => {
         status: 'queued',
       }),
     );
+    expect(dispatchToPrinter).not.toHaveBeenCalledWith(
+      'reception-80mm',
+      expect.objectContaining({ tracking: expect.anything() as object }),
+    );
     expect(dispatchToPrinter).toHaveBeenCalledWith(
       'reception-80mm',
       expect.objectContaining({
@@ -111,11 +113,6 @@ describe('PrintingService', () => {
         content: expect.stringMatching(
           /Taller Central[\s\S]*Tel: \+56 9 1234 5678[\s\S]*ORDEN DE SERVICIO/,
         ) as object,
-        tracking: {
-          url: 'https://st.example.com/tracking/signed-token',
-          status: 'in_progress',
-          statusLabelEs: 'EN PROCESO',
-        },
       }),
     );
   });
@@ -137,7 +134,7 @@ describe('PrintingService', () => {
       new ThermalTicketFormatter(),
       gateway,
       createPrintJobsMock(),
-      new ConfigService({ PUBLIC_TRACKING_BASE_URL: 'https://st.example.com' }),
+      new ConfigService({}),
       businessService,
     );
 
@@ -355,7 +352,6 @@ describe('PrintingService', () => {
       new ConfigService({
         DEFAULT_PRINTER_ID: 'default-printer',
         PRINT_PROFILE: 'thermal_escpos',
-        PUBLIC_TRACKING_BASE_URL: 'https://st.example.com',
       }),
       businessService,
     );
@@ -399,8 +395,8 @@ describe('PrintingService', () => {
     expect(document.pdf.subarray(0, 5).toString('ascii')).toBe('%PDF-');
     const pdf = document.pdf.toString('latin1');
     expect(pdf).toContain('/MediaBox [0 0 612 792]');
-    expect(pdf).toContain('/Subtype /Image');
-    expect(pdf).toContain('https://st.example.com/tracking/signed-token');
+    expect(pdf).not.toContain('/Subtype /Image');
+    expect(pdf).not.toContain('/URI');
     expect(pdf.trimEnd().endsWith('%%EOF')).toBe(true);
 
     const lines = Array.from(
@@ -421,6 +417,7 @@ describe('PrintingService', () => {
         ).join('\n');
       },
     ).join('\n');
+    expect(lines).not.toContain('Consulta el estado de tu orden');
     expect(lines).toContain('Valor final del servicio');
     expect(lines).toContain('40.000');
     expect(lines).toContain('Taller Central');

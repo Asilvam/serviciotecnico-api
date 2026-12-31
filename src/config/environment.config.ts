@@ -109,18 +109,10 @@ export function validateEnvironment(input: Environment): Environment {
   if (nodeEnvironment === 'test') {
     environment.JWT_SECRET ??= 'test-only-jwt-secret';
     environment.PRINT_TOKEN ??= 'test-only-print-token';
-    environment.TRACKING_SECRET ??= 'test-only-tracking-secret';
   }
 
   const jwtSecret = requiredSecret(environment, 'JWT_SECRET');
   const printToken = requiredSecret(environment, 'PRINT_TOKEN');
-  const configuredTrackingSecret = optionalString(
-    environment,
-    'TRACKING_SECRET',
-  );
-  const trackingSecret = !isPlaceholderSecret(configuredTrackingSecret)
-    ? requiredSecret(environment, 'TRACKING_SECRET')
-    : jwtSecret;
 
   if (
     nodeEnvironment === 'production' &&
@@ -140,14 +132,6 @@ export function validateEnvironment(input: Environment): Environment {
     CORS_ORIGINS: corsOrigins(environment),
     JWT_SECRET: jwtSecret,
     PRINT_TOKEN: printToken,
-    TRACKING_SECRET: trackingSecret,
-    TRACKING_RETENTION_DAYS: integerValue(
-      environment,
-      'TRACKING_RETENTION_DAYS',
-      30,
-      1,
-      3650,
-    ),
     MONGODB_URI:
       optionalString(environment, 'MONGODB_URI') ?? 'mongodb://localhost:27017',
     MONGODB_DB: optionalString(environment, 'MONGODB_DB') ?? 'serviciotecnico',
@@ -172,9 +156,6 @@ export function validateEnvironment(input: Environment): Environment {
       100,
       60000,
     ),
-    PUBLIC_TRACKING_BASE_URL:
-      optionalString(environment, 'PUBLIC_TRACKING_BASE_URL') ??
-      'http://localhost:5173',
     SWAGGER_PATH: optionalString(environment, 'SWAGGER_PATH') ?? 'api',
     SWAGGER_TITLE:
       optionalString(environment, 'SWAGGER_TITLE') ?? 'Servicio Tecnico API',

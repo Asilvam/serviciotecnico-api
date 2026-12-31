@@ -6,7 +6,6 @@ import { DeviceCatalogService } from '../device-catalog/device-catalog.service';
 import {
   BadRequestException,
   ForbiddenException,
-  GoneException,
   Injectable,
   Logger,
   NotFoundException,
@@ -31,15 +30,12 @@ import { AuditService } from '../audit/audit.service';
 import type { AuditActor } from '../audit/interfaces/audit-actor.interface';
 import { Product, ProductType } from '../products/product.entity';
 import { UserRole } from '../auth/user.entity';
-import { createTrackingToken, readTrackingToken } from './tracking-token.util';
-import { ConfigService } from '@nestjs/config';
 import {
   ListServiceOrdersDto,
   PageServiceOrdersDto,
 } from './dto/list-service-orders.dto';
 import {
   ORDER_PAGE_SIZE,
-  publicStatusLabels,
   serviceOrderListPipeline,
   serviceOrderScope,
 } from './service-order-list';
@@ -76,7 +72,6 @@ export class ServiceOrdersService {
     @InjectRepository(Product)
     private productRepository: Repository<Product>,
     private auditService: AuditService,
-    private configService: ConfigService,
     private deviceCatalog: DeviceCatalogService,
   ) {}
 
@@ -114,9 +109,9 @@ export class ServiceOrdersService {
     allowedFields: Set<keyof UpdateServiceOrderDto>,
   ): UpdateServiceOrderDto {
     // Transformed DTO instances own optional properties even when PATCH omitted them.
-    const fields = (Object.keys(dto) as Array<keyof UpdateServiceOrderDto>).filter(
-      field => dto[field] !== undefined,
-    );
+    const fields = (
+      Object.keys(dto) as Array<keyof UpdateServiceOrderDto>
+    ).filter((field) => dto[field] !== undefined);
     const changedAllowedFields = fields.filter(
       (field) =>
         allowedFields.has(field) &&
@@ -962,10 +957,6 @@ export class ServiceOrdersService {
     return {
       orderId: order.id ?? id,
       orderNumber: order.orderNumber,
-      trackingToken: createTrackingToken(
-        order.id ?? id,
-        this.configService.getOrThrow<string>('TRACKING_SECRET'),
-      ),
       createdAt: order.createdAt,
       status: order.status,
       priority: order.priority,
@@ -992,66 +983,5 @@ export class ServiceOrdersService {
         unitPrice: item.unitPrice,
       })),
     };
-  }
-
-  async findPublicTracking(token: string) {
-    const orderId = readTrackingToken(
-      token,
-      this.configService.getOrThrow<string>('TRACKING_SECRET'),
-    );
-    if (!orderId) {
-      throw new NotFoundException('Orden de servicio no encontrada.');
-    }
-    const objectId = toObjectId(orderId);
-    const order = objectId
-      ? await this.serviceOrderRepository.findOne({ where: { _id: objectId } })
-      : null;
-    if (!order) {
-      throw new NotFoundException('Orden de servicio no encontrada.');
-    }
-    const trackingExpiresAt = this.getTrackingExpiration(order);
-    if (trackingExpiresAt && trackingExpiresAt.getTime() <= Date.now()) {
-      throw new GoneException('El seguimiento de esta orden ha expirado.');
-    }
-
-    return {
-      orderNumber: order.orderNumber,
-      device: {
-        type: order.deviceType,
-        brand: order.deviceBrand,
-        model: order.deviceModel || undefined,
-      },
-      status: order.status,
-      statusLabelEs: publicStatusLabels[order.status],
-      estimatedDelivery: order.estimatedDelivery,
-      updatedAt: order.updatedAt,
-      ...(trackingExpiresAt ? { trackingExpiresAt } : {}),
-    };
-  }
-
-  private getTrackingExpiration(order: ServiceOrder): Date | undefined {
-    if (
-      order.status !== ServiceOrderStatus.DELIVERED &&
-      order.status !== ServiceOrderStatus.CANCELLED
-    ) {
-      return undefined;
-    }
-
-    const terminalDate =
-      order.status === ServiceOrderStatus.DELIVERED
-        ? (order.deliveredAt ?? order.updatedAt)
-        : order.updatedAt;
-    if (!terminalDate) {
-      return undefined;
-    }
-
-    const terminalTimestamp = new Date(terminalDate).getTime();
-    if (Number.isNaN(terminalTimestamp)) {
-      return undefined;
-    }
-    const retentionDays = this.configService.getOrThrow<number>(
-      'TRACKING_RETENTION_DAYS',
-    );
-    return new Date(terminalTimestamp + retentionDays * 24 * 60 * 60 * 1000);
   }
 }

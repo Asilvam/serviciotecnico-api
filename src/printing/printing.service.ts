@@ -165,16 +165,7 @@ export class PrintingService {
     printerId: string,
     printerProfile: PrinterProfile,
   ): Promise<PrintTicketResult> {
-    const trackingBaseUrl = this.configService
-      .get<string>('PUBLIC_TRACKING_BASE_URL', 'http://localhost:5173')
-      .replace(/\/+$/, '');
-
     const statusLabelEs = STATUS_LABELS[payload.status] ?? payload.status;
-    const tracking = {
-      url: `${trackingBaseUrl}/tracking/${payload.trackingToken}`,
-      status: payload.status,
-      statusLabelEs,
-    };
     const job = {
       type: 'service_order_ticket' as const,
       jobId,
@@ -219,7 +210,6 @@ export class PrintingService {
         paperSize,
         business: payload.business,
         summary,
-        trackingUrl: tracking.url,
       });
       if (pdf.length > MAX_SYSTEM_PDF_BYTES) {
         throw new Error(
@@ -282,7 +272,6 @@ export class PrintingService {
         .join('\n'),
       width: this.thermalTicketFormatter.getWidth(),
       paperWidthMm: this.thermalTicketFormatter.getPaperWidthMm(),
-      tracking,
       summary,
     };
   }
