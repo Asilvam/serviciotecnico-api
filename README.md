@@ -2,6 +2,8 @@
 
 API REST construida con [NestJS](https://nestjs.com/) para gestionar un negocio de servicio técnico: autenticación, clientes, técnicos, productos, órdenes de servicio, auditoría e impresión de tickets térmicos o resúmenes PDF.
 
+[Manual para generar el ZIP y actualizar la API en cPanel](docs/CPANEL.md)
+
 ## Resumen
 
 - 🔐 Autenticación JWT con login y perfil (registro deshabilitado públicamente por seguridad).
@@ -10,7 +12,6 @@ API REST construida con [NestJS](https://nestjs.com/) para gestionar un negocio 
 - 📦 CRUD de productos / repuestos.
 - 📋 Órdenes de servicio con permisos por rol, estados, costos, repuestos y control de stock.
 - 🧾 Generación de ticket térmico de **80 mm** o resumen PDF A4/Carta.
-- 📚 Swagger en `/api`.
 - 🧾 Auditoría de acciones sensibles, visible solo para usuarios `admin`.
 - 🗄️ Persistencia en **MongoDB Atlas** usando **TypeORM**.
 
@@ -19,7 +20,6 @@ API REST construida con [NestJS](https://nestjs.com/) para gestionar un negocio 
 - NestJS 11
 - TypeORM con MongoDB
 - Passport + JWT
-- Swagger (`@nestjs/swagger`)
 - Class Validator / Class Transformer
 - Node.js `22.19.0`
 - npm `10.9.3`
@@ -44,7 +44,6 @@ Si aún no existe `.env`, copia `.env.example` a `.env`. Reemplaza los ejemplos 
 |---|---|
 | Local | Node 22, puerto 3500 y MongoDB local o una base de pruebas de Atlas. Omite `API_PREFIX`. |
 | Heroku | Define `NODE_ENV=production`, la conexión, la base y ambos secretos. Heroku asigna `PORT`. Omite `API_PREFIX` al servir desde la raíz. |
-| cPanel de pruebas | Usa `API_PREFIX=api-st-v2` para `https://luzinterior.org/api-st-v2`. La ruta de Socket.IO queda en `/api-st-v2/socket.io`, Swagger en `/api-st-v2/api` y la comprobación de salud en `/api-st-v2/health`. |
 
 Si defines `CORS_ORIGINS`, la lista sustituye a la predeterminada. Para la prueba con Cloudflare incluye el origen exacto del preview, por ejemplo `https://develop.serviciotecnico-front.pages.dev`. Configura el frontend y el agente con la misma URL base de API.
 
@@ -56,10 +55,6 @@ Si defines `CORS_ORIGINS`, la lista sustituye a la predeterminada. Para la prueb
 | `PORT` | Puerto HTTP de la API | `3500` |
 | `NODE_ENV` | Ambiente de ejecución | `development` |
 | `CORS_ORIGINS` | Lista de orígenes permitidos separados por coma | `http://localhost:5173,https://st.serviciosasm.cl` |
-| `SWAGGER_PATH` | Ruta de Swagger UI | `api` |
-| `SWAGGER_TITLE` | Titulo de la documentacion | `Servicio Tecnico API` |
-| `SWAGGER_DESCRIPTION` | Descripcion visible en Swagger | `API para gestion de servicio tecnico` |
-| `SWAGGER_VERSION` | Version de la API en Swagger | `1.0` |
 | `MONGODB_URI` | URI de conexión a MongoDB Atlas | `mongodb+srv://...` |
 | `MONGODB_DB` | Nombre de la base de datos | `serviciotecnico` |
 | `JWT_SECRET` | Secreto para firmar JWT | Secreto aleatorio propio de la API |
@@ -111,26 +106,9 @@ Respuesta esperada:
 }
 ```
 
-## Swagger
+## Autenticación de solicitudes
 
-Una vez levantada la API:
-
-```text
-http://localhost:3500/api
-```
-
-### Cómo usar Bearer token en Swagger
-
-1. Ejecuta `POST /auth/login`.
-2. Copia el valor de `accessToken`.
-3. Haz clic en **Authorize** en Swagger.
-4. Pega el token en este formato:
-
-```text
-Bearer TU_TOKEN
-```
-
-5. Ejecuta los endpoints protegidos.
+Obtén el campo `accessToken` con `POST /auth/login` y envíalo en la cabecera `Authorization: Bearer <accessToken>` de las solicitudes protegidas.
 
 ## Módulos principales
 
@@ -560,5 +538,5 @@ src/
 
 - El proyecto usa MongoDB vía TypeORM.
 - El puerto local predeterminado es `3500`.
-- Si cambias `PORT`, actualiza también tus herramientas cliente como Swagger/Insomnia.
+- Si cambias `PORT`, actualiza también tus herramientas cliente como Insomnia.
 - La impresión actualmente está orientada a **80 mm**, no a 58 mm.

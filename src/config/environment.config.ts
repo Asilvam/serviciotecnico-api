@@ -156,12 +156,5 @@ export function validateEnvironment(input: Environment): Environment {
       100,
       60000,
     ),
-    SWAGGER_PATH: optionalString(environment, 'SWAGGER_PATH') ?? 'api',
-    SWAGGER_TITLE:
-      optionalString(environment, 'SWAGGER_TITLE') ?? 'Servicio Tecnico API',
-    SWAGGER_DESCRIPTION:
-      optionalString(environment, 'SWAGGER_DESCRIPTION') ??
-      'API para gestion de servicio tecnico',
-    SWAGGER_VERSION: optionalString(environment, 'SWAGGER_VERSION') ?? '1.0',
   };
 }

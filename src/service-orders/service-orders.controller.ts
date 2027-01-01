@@ -14,13 +14,6 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { AuthGuard } from '@nestjs/passport';
-import {
-  ApiTags,
-  ApiOperation,
-  ApiBearerAuth,
-  ApiQuery,
-  ApiParam,
-} from '@nestjs/swagger';
 import { ServiceOrdersService } from './service-orders.service';
 import { CreateServiceOrderDto } from './dto/create-service-order.dto';
 import { UpdateServiceOrderDto } from './dto/update-service-order.dto';
@@ -41,8 +34,6 @@ import {
   PageServiceOrdersDto,
 } from './dto/list-service-orders.dto';
 
-@ApiTags('service-orders')
-@ApiBearerAuth()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller('service-orders')
 export class ServiceOrdersController {
@@ -75,9 +66,6 @@ export class ServiceOrdersController {
 
   @Post()
   @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST)
-  @ApiOperation({
-    summary: 'Create a new service order (admin and receptionist)',
-  })
   async create(
     @Body() createServiceOrderDto: CreateServiceOrderDto,
     @Req() req: Request,
@@ -106,9 +94,6 @@ export class ServiceOrdersController {
   }
 
   @Get()
-  @ApiOperation({ summary: 'Get all service orders' })
-  @ApiQuery({ name: 'status', enum: ServiceOrderStatus, required: false })
-  @ApiQuery({ name: 'customerId', type: String, required: false })
   findAll(
     @Req() req: Request,
     @Query('status') status?: ServiceOrderStatus,
@@ -122,17 +107,11 @@ export class ServiceOrdersController {
   }
 
   @Get('list')
-  @ApiOperation({
-    summary: 'List service orders for work or history, 25 per page',
-  })
   listPage(@Query() filters: PageServiceOrdersDto, @Req() req: Request) {
     return this.serviceOrdersService.listPage(filters, this.getAuditActor(req));
   }
 
   @Get('export')
-  @ApiOperation({
-    summary: 'List all matching service orders for Excel export',
-  })
   listForExport(@Query() filters: ListServiceOrdersDto, @Req() req: Request) {
     return this.serviceOrdersService.listForExport(
       filters,
@@ -141,7 +120,6 @@ export class ServiceOrdersController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get service order by ID' })
   findOne(@Param('id') id: string, @Req() req: Request) {
     return this.serviceOrdersService.findOneVisible(
       id,
@@ -151,7 +129,6 @@ export class ServiceOrdersController {
 
   @Patch(':id')
   @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.TECHNICIAN)
-  @ApiOperation({ summary: 'Update service order (all roles)' })
   update(
     @Param('id') id: string,
     @Body() updateServiceOrderDto: UpdateServiceOrderDto,
@@ -166,14 +143,12 @@ export class ServiceOrdersController {
 
   @Delete(':id')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Cancel service order (admin only)' })
   cancel(@Param('id') id: string, @Req() req: Request) {
     return this.serviceOrdersService.cancel(id, this.getAuditActor(req));
   }
 
   @Delete(':id/permanent')
   @Roles(UserRole.ADMIN)
-  @ApiOperation({ summary: 'Permanently delete service order (admin only)' })
   deletePermanent(@Param('id') id: string, @Req() req: Request) {
     return this.serviceOrdersService.deletePermanent(
       id,
@@ -184,11 +159,6 @@ export class ServiceOrdersController {
   @Post(':id/print-80mm')
   @HttpCode(HttpStatus.ACCEPTED)
   @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.TECHNICIAN)
-  @ApiOperation({
-    summary:
-      'Generate and dispatch 80mm thermal ticket for a service order (all roles)',
-  })
-  @ApiParam({ name: 'id', type: String, description: 'Service order ObjectId' })
   async print80mm(
     @Param('id') id: string,
     @Req() req: Request,
@@ -199,11 +169,6 @@ export class ServiceOrdersController {
   @Post(':id/print')
   @HttpCode(HttpStatus.ACCEPTED)
   @Roles(UserRole.ADMIN, UserRole.RECEPTIONIST, UserRole.TECHNICIAN)
-  @ApiOperation({
-    summary:
-      'Dispatch a service order to the configured thermal or system printer',
-  })
-  @ApiParam({ name: 'id', type: String, description: 'Service order ObjectId' })
   async print(
     @Param('id') id: string,
     @Req() req: Request,
